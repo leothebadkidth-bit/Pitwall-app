@@ -50,4 +50,33 @@ class RaceEngineTest {
         val e = RaceEngine("MAI")
         e.see("LAP 9/20"); e.see("LAP 1/20"); assertEquals(1, e.lap); assertEquals(100, e.wear)
     }
+
+    @Test fun qualifyingScreen() {
+        val e = RaceEngine("MAI")
+        val m = e.see("YELLOW FLAG\nSECTOR 2\n16:55 QUALI\n07 LEC OUT LAP 51 KPH\n04 ANT ----- P BEST TIME --:--.---\nFASTEST TIME 1:20.111\n24 MAI")
+        assertTrue(e.isQuali); assertEquals("16:55", e.timeLeft); assertEquals(24, e.pos)
+        assertEquals(0, e.lap); assertNull(e.bestTime); assertEquals(2, m.size)
+        assertEquals(1, e.see("04:59 QUALI").size)
+    }
+    @Test fun retiredIsCalledOnceAndSilencesTheRest() {
+        val e = RaceEngine("MAI")
+        assertEquals(1, e.see("16:55 QUALI\nRETIRED\n24 MAI", 5).size); assertTrue(e.retired)
+        e.see("LAP 1/20", 6); assertFalse(e.retired); assertEquals(1, e.lap)
+    }
+    @Test fun readsRealCarIcon() {
+        val rows = javaClass.getResource("/car_icon.txt")!!.readText().trim().lines()
+        val w = CarIcon.read(2436, 1080) { x, y ->
+            rows[(y - 414) / 2].substring((x - 1900) / 2 * 6).take(6).toInt(16)
+        }
+        assertEquals(Wheels(Wear.YELLOW, null, Wear.YELLOW, Wear.YELLOW), w)
+        assertNull(CarIcon.read(2436, 1080) { _, _ -> 0x404040 })
+    }
+    @Test fun tyreColoursDriveTheBoxCall() {
+        val e = RaceEngine("MAI")
+        fun all(c: Wear) = (1..3).flatMap { e.onWheels(Wheels(c, c, c, c)) }
+        assertEquals(0, all(Wear.GREEN).size); assertEquals(1, all(Wear.YELLOW).size)
+        assertEquals(1, all(Wear.ORANGE).size)
+        assertTrue(all(Wear.RED).single().en.startsWith("Box, box"))
+        assertTrue(all(Wear.GREEN).single().en.startsWith("Fresh"))
+    }
 }

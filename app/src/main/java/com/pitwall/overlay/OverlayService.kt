@@ -199,7 +199,7 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
             val input = InputImage.fromBitmap(full, 0)
             ocr.process(input)
                 .addOnSuccessListener { res ->
-                    readScreen(res, full.width, full.height)
+                    readScreen(res, full)
                     full.recycle()
                     busy = false
                 }
@@ -215,12 +215,12 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
     }
 
     /** ตัดข้อความจากหน้าต่างของเราเองออกก่อน ไม่งั้นแอปจะอ่านตัวเลขของตัวเอง */
-    private fun readScreen(res: Text, w: Int, h: Int) {
+    private fun readScreen(res: Text, frame: Bitmap) {
         if (!scanning) return
         val m = DisplayMetrics()
         @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
-        val dx = (w - m.widthPixels) / 2
-        val dy = (h - m.heightPixels) / 2
+        val dx = (frame.width - m.widthPixels) / 2
+        val dy = (frame.height - m.heightPixels) / 2
         val own = listOf(rootView, radioBox.view).filter { it.visibility == View.VISIBLE && it.width > 0 }.map {
             val p = IntArray(2); it.getLocationOnScreen(p)
             Rect(p[0] + dx, p[1] + dy, p[0] + dx + it.width, p[1] + dy + it.height)
@@ -229,8 +229,25 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
             val b = l.boundingBox
             b == null || own.none { it.contains(b.centerX(), b.centerY()) }
         }
-        engine.onScreen(lines.joinToString("\n") { it.text.uppercase(Locale.US) }, rowPosition(lines)).forEach { say(it) }
+        engine.onScreen(rows(lines), rowPosition(lines)).forEach { say(it) }
+        if (m.widthPixels > m.heightPixels) {
+            engine.onWheels(CarIcon.read(m.widthPixels, m.heightPixels) { x, y ->
+                val fx = x + dx; val fy = y + dy
+                if (fx in 0 until frame.width && fy in 0 until frame.height) frame.getPixel(fx, fy) else 0
+            }).forEach { say(it) }
+        }
         refreshUI()
+    }
+
+    /** เรียงข้อความที่อยู่แถวเดียวกันบนจอให้ติดกัน เช่น "24" กับ "MAI" */
+    private fun rows(lines: List<Text.Line>): String {
+        val rows = mutableListOf<MutableList<Text.Line>>()
+        lines.filter { it.boundingBox != null }.sortedBy { it.boundingBox!!.centerY() }.forEach { l ->
+            val b = l.boundingBox!!
+            val row = rows.lastOrNull()?.takeIf { kotlin.math.abs(it[0].boundingBox!!.centerY() - b.centerY()) < b.height() / 2 }
+            if (row != null) row.add(l) else rows.add(mutableListOf(l))
+        }
+        return rows.joinToString("\n") { r -> r.sortedBy { it.boundingBox!!.left }.joinToString(" ") { it.text } }.uppercase(Locale.US)
     }
 
     /** หาอันดับจากตัวเลขที่ใกล้ที่สุดทางซ้ายของชื่อย่อ ในแถวเดียวกัน */
@@ -239,16 +256,21 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         val tag = els.firstOrNull { it.text.uppercase(Locale.US) == prefs.driver }?.boundingBox ?: return null
         return els.filter {
             val b = it.boundingBox!!
-            it.text.toIntOrNull() in 1..22 && b.right <= tag.left + tag.height() / 2 &&
+            it.text.toIntOrNull() in 1..24 && b.right <= tag.left + tag.height() / 2 &&
                 tag.left - b.right < tag.width() * 2 && kotlin.math.abs(b.centerY() - tag.centerY()) < tag.height() / 2
         }.maxByOrNull { it.boundingBox!!.right }?.text?.toIntOrNull()
     }
 
     private fun refreshUI() {
         val e = engine
-        val lap = if (e.lap == 0) "รอบ --" else if (e.totalLaps > 0) "รอบ ${e.lap}/${e.totalLaps}" else "รอบ ${e.lap}"
-        mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | ยาง ≈${e.wear}% (${e.tire})"
-        mainTxt.setTextColor(if (e.wear <= 25) Color.RED else if (e.wear <= 50) Color.YELLOW else Color.WHITE)
+        val lap = if (e.retired) "ออกจากการแข่ง" else if (e.isQuali) "ควอลิฟาย ${e.timeLeft ?: ""}" else if (e.lap == 0) "รอบ --" else if (e.totalLaps > 0) "รอบ ${e.lap}/${e.totalLaps}" else "รอบ ${e.lap}"
+        val ws = e.wheels
+        fun dot(w: Wear?) = w?.dot ?: "❌"
+        val tyres = if (ws != null) "ยาง หน้า ${dot(ws.fl)}${dot(ws.fr)} หลัง ${dot(ws.rl)}${dot(ws.rr)}" else "ยาง ≈${e.wear}% (${e.tire})"
+        val bad = ws?.worst?.let { it >= Wear.ORANGE } ?: (e.wear <= 25)
+        val mid = ws?.worst?.let { it == Wear.YELLOW } ?: (e.wear <= 50)
+        mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | $tyres"
+        mainTxt.setTextColor(if (bad) Color.RED else if (mid) Color.YELLOW else Color.WHITE)
         subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
     }
 
