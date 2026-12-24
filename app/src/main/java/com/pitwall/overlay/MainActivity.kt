@@ -11,7 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.text.InputFilter
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -52,6 +54,28 @@ class MainActivity : Activity() {
             setPadding(0, 24, 0, 48)
         }
 
+        val prefs = Prefs(this)
+        fun field(hintText: String, value: String, max: Int) = EditText(this).apply {
+            hint = hintText; setText(value); setSingleLine()
+            filters = arrayOf(InputFilter.AllCaps(), InputFilter.LengthFilter(max))
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+        }
+        fun label(t: String) = TextView(this).apply { text = t; textSize = 13f; setTextColor(Color.parseColor("#B0B5C0")) }
+        val driverField = field("เช่น MAI", prefs.driver, 3)
+        val teamField = field("ชื่อทีม", prefs.team, 24)
+        val btnColor = Button(this).apply {
+            text = "สีทีม (แตะเพื่อเปลี่ยน)"; setTextColor(Color.WHITE); setBackgroundColor(prefs.color)
+            setOnClickListener {
+                prefs.color = Prefs.COLORS[(Prefs.COLORS.indexOf(prefs.color) + 1) % Prefs.COLORS.size]
+                setBackgroundColor(prefs.color)
+            }
+        }
+        fun langText() = if (prefs.thai) "เสียงวิศวกร: ไทย" else "เสียงวิศวกร: English"
+        val btnLang = Button(this).apply {
+            text = langText()
+            setOnClickListener { prefs.thai = !prefs.thai; text = langText() }
+        }
+
         val btnStart = Button(this).apply {
             text = "👁️ เปิดระบบอ่านหน้าจอ + HUD"
             setBackgroundColor(Color.parseColor("#E10600"))
@@ -59,6 +83,8 @@ class MainActivity : Activity() {
             setTypeface(null, Typeface.BOLD)
             setPadding(32, 24, 32, 24)
             setOnClickListener {
+                prefs.driver = driverField.text.toString().trim().ifEmpty { "MAI" }
+                prefs.team = teamField.text.toString().trim().ifEmpty { "TEAM RADIO" }
                 if (!Settings.canDrawOverlays(this@MainActivity)) {
                     Toast.makeText(this@MainActivity, "กรุณาอนุญาตสิทธิ์ 'แสดงทับแอปอื่น'", Toast.LENGTH_LONG).show()
                     startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
@@ -84,9 +110,15 @@ class MainActivity : Activity() {
 
         root.addView(title)
         root.addView(desc)
+        root.addView(label("ชื่อย่อนักแข่ง 3 ตัว ตามที่ขึ้นใน leaderboard"))
+        root.addView(driverField)
+        root.addView(label("ชื่อทีมบนกล่องวิทยุ"))
+        root.addView(teamField)
+        root.addView(btnColor)
+        root.addView(btnLang)
         root.addView(btnStart)
         root.addView(btnStop)
-        setContentView(root)
+        setContentView(android.widget.ScrollView(this).apply { isFillViewport = true; addView(root) })
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
