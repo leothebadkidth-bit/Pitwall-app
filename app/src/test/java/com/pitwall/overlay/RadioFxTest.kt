@@ -24,7 +24,7 @@ class RadioFxTest {
     }
     @Test fun quietAndLoudSpeechComeOutAlikeWithoutClipping() {
         val q = mid(tone(1000.0, 0.1f)); val l = mid(tone(1000.0, 0.9f))
-        assertTrue(abs(q - l) < l * 0.2)
+        assertTrue(q < l && q > l * 0.35)
         assertTrue(RadioFx.apply(tone(1000.0, 0.95f)).samples.all { abs(it) < 1f })
     }
     @Test fun silenceStaysNearlySilent() { assertTrue(mid(Pcm(rate, FloatArray(rate))) < 0.03) }

@@ -141,7 +141,8 @@ class RaceEngineTest {
         assertEquals(0, (1..5).flatMap { e.onCar(hurt) }.size)
         assertTrue((1..5).flatMap { e.onCar(hurt) }.single().en.contains("left side"))
         e.onScreen("X", 2); e.onScreen("X", 2)
-        assertTrue(e.see("RACE\n01 VER ENDED\n02 NOR +0.349").single().en.contains("P2")); assertTrue(e.finished)
+        assertEquals(0, e.see("RACE\n01 VER ENDED\n02 NOR +0.349", 2).size)
+        assertTrue(e.see("RACE\n01 VER ENDED\n02 NOR +0.349", 10).single().en.contains("P2")); assertTrue(e.finished)
     }
     @Test fun staysOutOnOrangeGetsBoxCall() {
         val e = RaceEngine("MAI")
@@ -186,7 +187,7 @@ class RaceEngineTest {
         assertTrue(h(Heat.COLD).single().en.contains("cold")); assertTrue(h(Heat.GOOD).single().en.contains("in the window"))
         assertEquals("alert", h(Heat.HOT).single().topic)
     }
-    private val clips = java.io.File("src/main/assets").let { ClipVoice(it.resolve("archie.txt").inputStream(), it.resolve("archie.ulaw").inputStream()) }
+    private val clips = java.io.File("src/main/assets").let { ClipVoice(it.resolve("miles.txt").inputStream(), it.resolve("miles.ulaw").inputStream()) }
     @Test fun carReportsAreSpeakable() {
         for (t in Wear.values()) for (b in Wear.values()) for (h in Heat.values()) {
             val e = RaceEngine("NOR"); e.see("LAP 3/19\n94° KPH")
@@ -202,5 +203,25 @@ class RaceEngineTest {
         e.see("LAP 8/19"); e.onBoard(row(4.0, 5.0)); e.gapUpdate()
         e.see("LAP 9/19"); e.onBoard(row(3.0, 5.0)); val m = e.gapUpdate()!!
         assertTrue(m.en.endsWith("We are catching the car ahead.")); assertNotNull(clips.plan(m.en))
+    }
+
+    @Test fun finishScenesForEveryPosition() {
+        for (p in 1..24) for (n in 0..1) {
+            val e = RaceEngine("NOR"); e.see("LAP 1/3")
+            repeat(9) { e.onScreen("LAP 1/3", minOf(24, p + 4)) }
+            repeat(3) { e.onScreen("LAP 3/3", p) }
+            val r = (1..50).flatMap { e.onScreen("01 VER ENDED", p) }.single()
+            val all = listOf(r) + r.then
+            assertEquals(4, all.size); assertEquals(BOSS, all[1].speaker)
+            all.forEach { assertNotNull(it.en, clips.plan(it.en)) }
+            if (p in 2..20) assertTrue(r.en.contains("We made up 4 places today."))
+        }
+    }
+    @Test fun waitsForOurOwnFinish() {
+        val e = RaceEngine("NOR"); e.see("LAP 3/3"); e.onScreen("LAP 3/3", 9)
+        repeat(3) { e.onScreen("LAP 3/3", 9) }
+        e.onBoard(BoardRow("NOR", 9, "POL", 1.0, false, null, null, toLeader = 28.0))
+        assertEquals(0, (1..19).flatMap { e.onScreen("01 VER ENDED", 9) }.size)
+        assertEquals(1, (1..5).flatMap { e.onScreen("01 VER ENDED", 8) }.size)
     }
 }

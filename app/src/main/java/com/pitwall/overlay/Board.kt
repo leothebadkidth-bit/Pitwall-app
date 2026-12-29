@@ -14,7 +14,9 @@ data class Ring(val compound: String, val cx: Int, val cy: Int, val radius: Int)
 data class BoardRow(
     val driver: String, val pos: Int, val ahead: String?, val gapAhead: Double?,
     val inPit: Boolean, val penalty: Int?, val ring: Ring?,
-    val behind: String? = null, val gapBehind: Double? = null
+    val behind: String? = null, val gapBehind: Double? = null,
+    /** ระยะถึงผู้นำ มีเฉพาะตอน leaderboard แบบเต็ม */
+    val toLeader: Double? = null
 )
 
 /** อ่านแถวของผู้เล่นใน leaderboard แถวของเราคือแถวที่ช่องเวลาเป็นแถบสีเขียว */
@@ -62,7 +64,7 @@ object Board {
         return BoardRow(
             me.tag, me.pos, front?.tag, ahead, mine.contains("PIT"),
             Regex("""(?:^|\D)(\d{1,2})S\b""").find(mine)?.groupValues?.get(1)?.toInt(),
-            findRing(me, h, pixel), back?.tag, behindGap
+            findRing(me, h, pixel), back?.tag, behindGap, if (compact) null else myGap
         )
     }
 

@@ -1,7 +1,11 @@
 package com.pitwall.overlay
 
 /** ข้อความวิทยุหนึ่งข้อความ มีทั้งไทยและอังกฤษ */
-data class Radio(val th: String, val en: String, val urgent: Boolean = false, val topic: String = "info")
+data class Radio(val th: String, val en: String, val urgent: Boolean = false, val topic: String = "info",
+    /** ใครพูด null = วิศวกร */
+    val speaker: String? = null,
+    /** บทที่พูดต่อทันที */
+    val then: List<Radio> = emptyList())
 
 /** ยอมรับค่าใหม่เมื่อเห็นซ้ำติดกันครบจำนวน */
 class Steady<T>(private val need: Int, start: T) {
@@ -16,6 +20,8 @@ class Steady<T>(private val need: Int, start: T) {
         return true
     }
 }
+
+const val BOSS = "TEAM PRINCIPAL"
 
 /** ตรรกะการแข่งทั้งหมด ไม่ผูกกับ Android เพื่อให้ทดสอบได้ */
 class RaceEngine(private val driverTag: String) {
@@ -67,6 +73,9 @@ class RaceEngine(private val driverTag: String) {
     val heat get() = heatSteady.value
     private var toldCold = false
     private var hotLap = -9
+    private var toLeader: Double? = null
+    private var endedSeen = 0
+    private var startPos: Int? = null
     private var lastGapAhead: Double? = null
     private var lastGapBehind: Double? = null
     private var conditionLap = 0
@@ -110,7 +119,8 @@ class RaceEngine(private val driverTag: String) {
             retiredMisses = 0
             if (retired) return out
             retired = true; boxQueued = false
-            return listOf(Radio("รถเราจบแล้ว ดับเครื่องได้ ไม่เป็นไร เดี๋ยวเอาใหม่", "That is us out. Switch the car off. We go again.", true))
+            return listOf(Radio("รถเราจบแล้ว ดับเครื่องได้ ไม่เป็นไร เดี๋ยวเอาใหม่", "That is us out. Switch the car off. We go again.", true, then = listOf(
+                Radio("โอเคไหม ดีแล้ว ไม่ต้องห่วงรถ รถซ่อมได้ กลับมาที่การาจแล้วค่อยคุยกัน", "Are you okay? Good. Don't worry about the car, we can fix cars. Come back to the garage and we will talk.", speaker = BOSS))))
         } else if (retired) {
             if (++retiredMisses < 4) return out
             reset()
@@ -118,13 +128,12 @@ class RaceEngine(private val driverTag: String) {
         if (Regex("""\bENDED\b""").containsMatchIn(text)) {
             finishedMisses = 0
             if (finished) return out
+            // ENDED ขึ้นตอนผู้นำเข้าเส้น รอให้เราเข้าเส้นเองก่อน ตามระยะที่ห่างผู้นำ
+            val wait = if (pos == 1) 1 else Math.ceil(((toLeader ?: 5.0) + 2) / 1.5).toInt().coerceIn(4, 45)
+            rowPos?.let { seePos(it) }
+            if (++endedSeen < wait) return out
             finished = true
-            val p = pos ?: return out
-            return listOf(when {
-                p == 1 -> Radio("พีวัน เราชนะแล้ว สุดยอดมาก", "P1! We win the race! Fantastic job.", true)
-                p <= 3 -> Radio("จบการแข่ง อันดับ $p ขึ้นโพเดียม เยี่ยมมาก", "Chequered flag. P$p. That is a podium. Great job.", true)
-                else -> Radio("จบการแข่ง อันดับ $p ทำได้ดี", "Chequered flag. P$p. Good job.", true)
-            })
+            return listOf(finishScene())
         } else if (finished) {
             if (++finishedMisses < 4) return out
             reset()
@@ -205,6 +214,7 @@ class RaceEngine(private val driverTag: String) {
         val out = mutableListOf<Radio>()
         ahead = row.ahead; gapAhead = row.gapAhead
         behind = row.behind; gapBehind = row.gapBehind
+        row.toLeader?.let { toLeader = it }
         // PIT ขึ้นตั้งแต่เข้าเลน ยังไม่ได้เปลี่ยนยาง
         if (row.inPit && lap > 0 && lap != lastPitLap) { inPitLane = true; pitGone = 0 }
         else if (inPitLane && !row.inPit && ++pitGone > 12) { inPitLane = false; pitGone = 0 }
@@ -226,7 +236,7 @@ class RaceEngine(private val driverTag: String) {
         return out
     }
 
-    private fun sec(d: Double) = if (d >= 9.95) "${Math.round(d).coerceAtMost(78)}" else String.format(java.util.Locale.US, "%.1f", d)
+    private fun sec(d: Double) = if (d >= 9.95) "${Math.round(d).coerceAtMost(78)}" else String.format(java.util.Locale.US, "%.1f", d.coerceAtLeast(0.1))
     private fun secEn(d: Double) = if (d >= 9.95) "${sec(d)} seconds" else sec(d)
 
     /** เตือนเมื่อคันหลังเข้ามาใกล้ */
@@ -236,7 +246,8 @@ class RaceEngine(private val driverTag: String) {
         if (b >= 1.5) { threatened = false; threatSeen = 0 }
         else if (b < 1.0 && !threatened && ++threatSeen >= 2) {
             threatened = true; threatSeen = 0
-            return Radio("ระวัง คันหลังเข้ามาแล้ว ห่าง ${sec(b)} วินาที", "Car behind is closing. ${sec(b)}. Watch your mirrors.", topic = "alert")
+            val c = b.coerceAtLeast(0.2)
+            return Radio("ระวัง คันหลังเข้ามาแล้ว ห่าง ${sec(c)} วินาที", "Car behind is closing. ${sec(c)}. Watch your mirrors.", topic = "alert")
         }
         return null
     }
@@ -431,6 +442,31 @@ class RaceEngine(private val driverTag: String) {
         return null
     }
 
+    /** ฉากจบการแข่ง: วิศวกรบอกผล หัวหน้าทีมเข้ามาพูด แล้ววิศวกรพากลับพิท */
+    private fun finishScene(): Radio {
+        val slow = Radio("โอเค ลดความเร็วลง เก็บเศษยางระหว่างทางกลับด้วย", "Okay, slow the car down. Pick up some rubber on the way round.")
+        val p = pos ?: return Radio("ธงตาหมากรุก", "Chequered flag.", true, then = listOf(slow))
+        val gained = (startPos ?: p) - p
+        val upTh = if (gained in 2..23) " วันนี้เราแซงขึ้นมา $gained อันดับ" else ""
+        val upEn = if (gained in 2..23) " We made up $gained places today." else ""
+        val podium = Radio("พารถกลับบ้าน จอดหลังป้าย แล้วดื่มด่ำกับมันให้เต็มที่", "Bring it home. Park behind the boards, and enjoy this one.")
+        val pits = Radio("พารถกลับเข้าพิทเลน ขอบคุณมาก", "Bring it back to the pit lane, please. Thank you.")
+        return when {
+            p == 1 -> pick(
+                Radio("ธงตาหมากรุก ธงตาหมากรุก พีวัน นายชนะการแข่งแล้ว สุดยอดจริงๆ", "Chequered flag, chequered flag. P1! You have won the race! Absolutely brilliant.", true),
+                Radio("ธงมาแล้ว นายคือผู้ชนะ ขับได้สุดยอดมากเพื่อน", "And that is the flag. You are the race winner! What a drive, mate. What a drive.", true)
+            ).copy(then = listOf(pick(
+                Radio("สวัสดี จากพิทวอลล์นะ วันนี้ขับระดับปรมาจารย์ ไม่พลาดเลยสักครั้ง ทุกคนที่นี่กระโดดกันใหญ่ สนุกกับมัน นายคู่ควร", "Hello, it's the pit wall. That was a masterclass. Not one mistake all day. Everybody here is jumping up and down! Enjoy it. You earned this.", speaker = BOSS),
+                Radio("เยส ชนะแล้ว ภูมิใจในตัวนายและทุกคนในการาจมาก รีบกลับมา แชมเปญจะหายเย็นแล้ว", "Yes! What a win! I am so proud of you, and of everybody in this garage. Get back here. The champagne is getting warm.", speaker = BOSS)), slow, podium))
+            p <= 3 -> Radio("ธงตาหมากรุก อันดับ $p ขับได้เยี่ยมมาก ขึ้นโพเดียม$upTh", "Chequered flag. P$p. Superb drive, really well done. That is a podium.$upEn", true, then = listOf(
+                Radio("วันนี้เยี่ยมมาก โพเดียมที่นายสู้มาทุกเมตร อันนี้เพื่อทั้งทีม เจอกันใต้โพเดียม", "Fantastic job today. A podium, and you fought for every metre of it. That one is for the whole team. See you under the podium.", speaker = BOSS), slow, podium))
+            p <= 10 -> Radio("ธงตาหมากรุก อันดับ $p ได้แต้ม ทำได้ดีมาก$upTh", "Chequered flag. P$p. That is points. Solid job, well done.$upEn", true, then = listOf(
+                Radio("วันนี้ดีมาก ได้แต้ม แข่งสะอาด รถกลับมาครบ แชมป์สร้างกันแบบนี้แหละ ขอบคุณ", "Good job today. Good points, clean race, and the car came home in one piece. That is how championships are built. Thank you.", speaker = BOSS), slow, pits))
+            else -> Radio("ธงตาหมากรุก อันดับ $p วันนี้ยากหน่อย เดี๋ยวดูข้อมูลแล้วกลับมาให้แกร่งกว่าเดิม$upTh", "Chequered flag. P$p. Tough one today. We will look at the data and come back stronger.$upEn", true, then = listOf(
+                Radio("เฮ้ วันนี้ไม่ใช่วันของเรา แต่นายไม่เคยยอมแพ้ และเราทุกคนเห็น อันนี้เป็นความผิดของทีม เดี๋ยวจะทำรถให้ดีกว่านี้", "Hey. Not our day, I know. But you never gave up, and we all saw that. This one is on us. We will give you a better car.", speaker = BOSS), slow, pits))
+        }
+    }
+
     /** ต้องเห็นเลขเดิมซ้ำก่อนจึงเชื่อ กัน OCR อ่านผิด */
     private fun seeLap(n: Int): List<Radio> {
         if (n == lapSeen) lapSeenCount++ else { lapSeen = n; lapSeenCount = 1 }
@@ -458,6 +494,7 @@ class RaceEngine(private val driverTag: String) {
         if (posSeenCount < 7 || p == posCalled) return null
         val old = posCalled
         posCalled = p
+        if (startPos == null && !isQuali && lap in 1..2) startPos = p
         if (tyreAge == 0) return null
         return when {
             old == null -> null
@@ -507,7 +544,7 @@ class RaceEngine(private val driverTag: String) {
 
     /** สรุปสถานการณ์ตอนคนขับกดถาม */
     fun report(): Radio {
-        fun g(d: Double) = if (d >= 9.95) Math.round(d).coerceAtMost(78).toString() else String.format(java.util.Locale.US, "%.1f", d)
+        fun g(d: Double) = sec(d)
         val th = mutableListOf<String>(); val en = mutableListOf<String>()
         pos?.let { th += "อันดับ $it"; en += "P$it." }
         gapAhead?.let { th += "คันหน้าห่าง ${g(it)} วินาที"; en += "Gap ahead, ${g(it)}." + if (it >= 9.95) " seconds." else "" }
@@ -538,7 +575,7 @@ class RaceEngine(private val driverTag: String) {
         lap = 0; totalLaps = 0; pos = null; isSC = false; scMisses = 0
         lapSeen = 0; lapSeenCount = 0; posSeen = 0; posSeenCount = 0
         isQuali = false; qualiMisses = 0; timeLeft = null; minutesCalled = 99; yellow = null
-        retired = false; retiredMisses = 0; car = null; tyre = Steady(3, null); missing = Steady(5, ""); wing = Steady(8, ""); body = Steady(4, null); heatSteady = Steady(5, null); toldCold = false; hotLap = -9; lastGapAhead = null; lastGapBehind = null; conditionLap = 0; pitGone = 0; boardMisses = 0
+        retired = false; retiredMisses = 0; car = null; tyre = Steady(3, null); missing = Steady(5, ""); wing = Steady(8, ""); body = Steady(4, null); heatSteady = Steady(5, null); toldCold = false; hotLap = -9; lastGapAhead = null; lastGapBehind = null; conditionLap = 0; toLeader = null; endedSeen = 0; startPos = null; pitGone = 0; boardMisses = 0
         finished = false; finishedMisses = 0; driver = null; driverSeen = null; driverSeenCount = 0
         ahead = null; gapAhead = null; tyreAge = null; ageSeen = -1; ageSeenCount = 0
         compoundSeen = null; compoundSeenCount = 0; compoundKnown = false; penalty = 0; penaltySeen = 0

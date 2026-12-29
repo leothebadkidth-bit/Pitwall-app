@@ -130,6 +130,8 @@ class OverlayService : Service() {
     }
 
     private var lastAsk = 0L
+    /** บทต่อเนื่อง เช่น ช่วงจบการแข่ง พูดต่อกันโดยเว้นจังหวะให้คนขับหายใจ */
+    private val followUps = ArrayDeque<Radio>()
 
     /** แตะครั้งแรกตอบสถานการณ์แข่ง แตะซ้ำภายใน 20 วินาทีตอบสภาพยางและรถ */
     private fun answer() {
@@ -147,13 +149,18 @@ class OverlayService : Service() {
     private fun nextRadio() {
         if (talking) return
         val r = director.next(SystemClock.elapsedRealtime()) ?: return
+        followUps.clear(); followUps.addAll(r.then)
+        speakNow(r)
+    }
+
+    private fun speakNow(r: Radio) {
         talking = true
         // คำขึ้นต้นแบบคนพูดจริง ใช้กับเรื่องไม่ด่วนเท่านั้น
         val o = if (r.urgent || r.topic != "info") 0 else kotlin.random.Random.nextInt(3)
         val line = Radio(listOf("", "โอเค ", "เอาล่ะ ")[o] + r.th, listOf("", "Okay. ", "Right. ")[o] + r.en, r.urgent)
         val text = if (voice.thai) line.th else "${line.en}\n${r.th}"
         handler.removeCallbacks(hideBox)
-        radioBox.show(text)
+        radioBox.show(text, r.speaker)
         radioTxt.text = "📻 ${r.th}"
         audio.requestAudioFocus(focus)
         voice.speak(line) { finishTalking() }
@@ -161,6 +168,12 @@ class OverlayService : Service() {
 
     private fun finishTalking() {
         if (!talking) return
+        val more = followUps.removeFirstOrNull()
+        if (more != null && scanning) {
+            handler.postDelayed(hideBox, 900)
+            handler.postDelayed({ if (scanning) speakNow(more) else { talking = false; followUps.clear() } }, 2200)
+            return
+        }
         talking = false
         director.ended(SystemClock.elapsedRealtime())
         audio.abandonAudioFocusRequest(focus)

@@ -7,11 +7,15 @@ import kotlin.math.sign
 
 /** เสียงวิศวกรที่อัดไว้ล่วงหน้า ต่อประโยคจากคลิปสั้นๆ ใช้ได้โดยไม่ต้องมีเน็ต */
 class ClipVoice(index: InputStream, audio: InputStream) {
-    private class Clip(val at: Int, val size: Int)
+    private class Clip(val at: Int, val size: Int, val open: Boolean, val tail: Boolean)
     private val data = audio.use { it.readBytes() }
     private val clips = index.bufferedReader().use { it.readLines() }.filter { it.isNotBlank() }.associate {
         val (at, size, text) = it.split("\t", limit = 3)
-        text.lowercase().trimEnd('.', ',', '!') to Clip(at.toInt(), size.toInt())
+        text.lowercase().trimEnd('.', ',', '!') to Clip(at.toInt(), size.toInt(),
+            // ประโยคที่ยังพูดไม่จบ เช่น "Gap ahead," ต้องต่อกับตัวเลขทันที
+            open = text.last() == ',' || (text.last().isLetter()),
+            // คำต่อท้ายตัวเลข เช่น "seconds."
+            tail = text.first().isLowerCase())
     }
     private val keys = clips.keys.sortedByDescending { it.length }
 
@@ -32,15 +36,15 @@ class ClipVoice(index: InputStream, audio: InputStream) {
     fun speak(line: String): Pcm? {
         val parts = plan(line)?.map { clips.getValue(it) } ?: return null
         if (parts.isEmpty()) return null
-        val gap = RATE * 7 / 100
-        val out = FloatArray(parts.sumOf { it.size } + gap * (parts.size - 1))
+        fun pause(i: Int) = if (i == parts.size - 1) 0 else if (parts[i].open || parts[i + 1].tail) RATE * 25 / 1000 else RATE * (190 + 45 * (i % 3)) / 1000
+        val out = FloatArray(parts.indices.sumOf { parts[it].size + pause(it) })
         var o = 0
-        for (c in parts) {
+        parts.forEachIndexed { n, c ->
             for (i in 0 until c.size) {
                 val u = (data[c.at + i].toInt() and 255) / 127.5 - 1
                 out[o + i] = (sign(u) * (256.0.pow(abs(u)) - 1) / 255).toFloat()
             }
-            o += c.size + gap
+            o += c.size + pause(n)
         }
         return Pcm(RATE, out)
     }

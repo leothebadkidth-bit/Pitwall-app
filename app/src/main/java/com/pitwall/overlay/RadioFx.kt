@@ -68,15 +68,15 @@ object RadioFx {
         val rate = p.rate
         val rnd = Random(seed)
         val v = p.samples.copyOf()
-        val low = minOf(3100.0, rate * 0.42)
-        repeat(2) { filter(v, rate, 420.0, true); filter(v, rate, low, false) }
-        // กดเสียงดังเบาให้เท่ากันแบบวิทยุ แล้วดันให้แตกเล็กน้อย
+        val low = minOf(3500.0, rate * 0.42)
+        repeat(2) { filter(v, rate, 300.0, true); filter(v, rate, low, false) }
+        // กดเสียงดังเบาแค่บางส่วน เก็บน้ำหนักเสียงของคนไว้ และดันให้แตกเพียงเล็กน้อย
         val attack = exp(-1.0 / (rate * 0.004)).toFloat(); val release = exp(-1.0 / (rate * 0.12)).toFloat()
         var env = 0f
         for (i in v.indices) {
             val a = abs(v[i])
             env = if (a > env) attack * env + (1 - attack) * a else release * env + (1 - release) * a
-            v[i] = tanh(v[i] / max(env, 0.02f) * 0.55f * 1.9f) * 0.62f
+            v[i] = tanh(v[i] / Math.pow(max(env, 0.03f).toDouble(), 0.6).toFloat() * 1.15f) * 0.75f
         }
         filter(v, rate, low, false)
 

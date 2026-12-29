@@ -39,11 +39,13 @@ class Prefs(ctx: Context) {
         get() = p.getFloat("pitch", 0.88f)
         set(v) = p.edit().putFloat("pitch", v).apply()
     fun voice(thai: Boolean): String? = p.getString(if (thai) "voiceTh" else "voiceEn", null)
-    fun useArchie(): Boolean = !thai && voice(false).let { it == null || it == ARCHIE }
+    /** ชุดเสียงที่อัดไว้ null = ใช้เสียงของเครื่อง */
+    fun clipVoice(): String? = if (thai) null else (voice(false) ?: MILES).takeIf { it == MILES || it == ARCHIE }
     fun setVoice(thai: Boolean, name: String) = p.edit().putString(if (thai) "voiceTh" else "voiceEn", name).apply()
 
     companion object {
         const val ARCHIE = "archie"
+        const val MILES = "miles"
         val COLORS = listOf("#E10600", "#FF8000", "#00D2BE", "#3671C6", "#229971", "#FF87BC", "#F5D000")
             .map { android.graphics.Color.parseColor(it) }
     }

@@ -25,9 +25,9 @@ class EngineerVoice(private val ctx: Context, private val prefs: Prefs, private 
     private var done: (() -> Unit)? = null
     private val timeout = Runnable { finish(job) }
     private lateinit var tts: TextToSpeech
-    private val archie: ClipVoice? by lazy {
-        try { ClipVoice(ctx.assets.open("archie.txt"), ctx.assets.open("archie.ulaw")) } catch (e: Exception) { null }
-    }
+    private fun pack(name: String) = try { ClipVoice(ctx.assets.open("$name.txt"), ctx.assets.open("$name.ulaw")) } catch (e: Exception) { null }
+    private val miles by lazy { pack(Prefs.MILES) }
+    private val archie by lazy { pack(Prefs.ARCHIE) }
 
     var thai = prefs.thai; private set
 
@@ -73,13 +73,13 @@ class EngineerVoice(private val ctx: Context, private val prefs: Prefs, private 
         stop()
         val id = ++job
         done = onDone
-        main.postDelayed(timeout, if (ready) 20000 else 4000)
-        if (prefs.useArchie()) {
-            val clips = archie; val fx = prefs.radioFx
+        main.postDelayed(timeout, 30000)
+        if (prefs.clipVoice() != null) {
+            val old = prefs.clipVoice() == Prefs.ARCHIE; val fx = prefs.radioFx
             thread {
                 val f = file(id)
                 val ok = try {
-                    clips?.speak(r.en)?.let { f.writeBytes(RadioFx.writeWav(if (fx) RadioFx.apply(it) else it)) } != null
+                    ((if (old) archie?.speak(r.en) else null) ?: miles?.speak(r.en))?.let { f.writeBytes(RadioFx.writeWav(if (fx) RadioFx.apply(it) else it)) } != null
                 } catch (e: Exception) { false }
                 main.post { if (id == job && !closed) { if (ok) play(f, id) else deviceSpeak(r, id) } }
             }
