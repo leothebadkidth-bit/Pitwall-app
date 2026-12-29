@@ -2,21 +2,17 @@ package com.pitwall.overlay
 
 enum class Wear(val dot: String) { GREEN("🟢"), YELLOW("🟡"), ORANGE("🟠"), RED("🔴") }
 
-/** สีของล้อทั้งสี่จากไอคอนรถ null = มองไม่เห็นล้อนั้นในไอคอน */
-data class Wheels(val fl: Wear?, val fr: Wear?, val rl: Wear?, val rr: Wear?) {
-    val all get() = listOf(fl, fr, rl, rr)
-    val worst: Wear? get() = all.filterNotNull().maxOrNull()
-    val missing get() = all.count { it == null }
+/** สีของแต่ละชิ้นในไอคอนรถ null = ชิ้นนั้นเป็นสีดำหรือหายไป */
+data class Car(
+    val body: Wear?, val wingL: Wear?, val wingR: Wear?, val rearWing: Wear?,
+    val fl: Wear?, val fr: Wear?, val rl: Wear?, val rr: Wear?
+) {
+    val worstTyre: Wear? get() = listOfNotNull(fl, fr, rl, rr).maxOrNull()
+    val wheelMissing get() = fl == null || fr == null || rl == null || rr == null
+    val wingBroken get() = wingL == null || wingR == null || wingL >= Wear.ORANGE || wingR >= Wear.ORANGE
 }
 
-/**
- * อ่านไอคอนรถข้างเลขเกียร์ พิกัดวัดจากภาพแคปจริงขนาด 2436x1080 โดยยึดขอบขวาของจอ
- * หัวรถในไอคอนหันซ้าย ล้อแถวบนจึงเป็นฝั่งขวาของคนขับ
- */
-object CarIcon {
-    private const val REF_W = 2436
-    private const val REF_H = 1080
-
+object Colors {
     fun classify(argb: Int): Wear? {
         val r = argb shr 16 and 255; val g = argb shr 8 and 255; val b = argb and 255
         val max = maxOf(r, g, b); val min = minOf(r, g, b)
@@ -28,32 +24,90 @@ object CarIcon {
             else -> 60 * ((r - g) / d + 4)
         }
         return when {
-            hue in -15.0..15.0 -> Wear.RED
-            hue in 15.0..42.0 -> Wear.ORANGE
-            hue in 42.0..75.0 -> Wear.YELLOW
-            hue in 75.0..160.0 -> Wear.GREEN
+            hue < -15 -> null
+            hue < 15 -> Wear.RED
+            hue < 42 -> Wear.ORANGE
+            hue < 75 -> Wear.YELLOW
+            hue <= 160 -> Wear.GREEN
             else -> null
         }
     }
+}
 
-    /** คืน null เมื่อไม่เห็นไอคอนรถบนจอ */
-    fun read(w: Int, h: Int, pixel: (Int, Int) -> Int): Wheels? {
-        val s = h / REF_H.toDouble()
-        fun box(x0: Int, y0: Int, x1: Int, y1: Int): Wear? {
-            val count = IntArray(Wear.values().size); var n = 0
-            for (y in y0..y1 step 2) for (x in x0..x1 step 2) {
-                val px = (w - (REF_W - x) * s).toInt(); val py = (y * s).toInt()
-                if (px !in 0 until w || py !in 0 until h) return null
-                n++; classify(pixel(px, py))?.let { count[it.ordinal]++ }
-            }
-            val best = count.indices.maxByOrNull { count[it] }!!
-            return if (count[best] * 10 >= n * 6) Wear.values()[best] else null
+/**
+ * หาไอคอนรถข้างเลขเกียร์ด้วยการเลื่อนแม่แบบหาจุดที่ตรงที่สุด จึงไม่ผูกกับรุ่นมือถือ
+ * หัวรถหันซ้าย แถวบนจึงเป็นฝั่งขวาของคนขับ
+ * N ตัวถัง, L/R ปีกหน้า, X ปีกหลัง, a หน้าซ้าย, b หน้าขวา, c หลังซ้าย, d หลังขวา (1 ช่อง = 2 พิกเซลที่จอสูง 1080)
+ */
+class CarIcon {
+    private var last: Pair<Int, Int>? = null
+
+    fun read(w: Int, h: Int, pixel: (Int, Int) -> Int): Car? {
+        val s = h / 1080.0
+        val gw = MASK[0].length + 2 * REACH; val gh = MASK.size + 2 * REACH
+        val grid = arrayOfNulls<Wear>(gw * gh)
+        for (gy in 0 until gh) for (gx in 0 until gw) {
+            val x = (w - (2436 - 1904 - 2 * (gx - REACH)) * s).toInt()
+            val y = ((417 + 2 * (gy - REACH)) * s).toInt()
+            if (x in 0 until w && y in 0 until h) grid[gy * gw + gx] = Colors.classify(pixel(x, y))
         }
-        // ตัวถังต้องเห็นชัดก่อน ไม่งั้นถือว่าไม่ใช่หน้าขับรถ
-        if (box(1964, 430, 1978, 434) == null || box(1964, 446, 1978, 450) == null || box(1910, 438, 1940, 442) == null) return null
-        return Wheels(
-            fl = box(1924, 456, 1934, 460), fr = box(1924, 418, 1934, 422),
-            rl = box(1970, 456, 1980, 460), rr = box(1970, 418, 1980, 422)
+        fun score(dx: Int, dy: Int): Double {
+            var hit = 0; var miss = 0
+            for (y in MASK.indices) for (x in MASK[y].indices) if (grid[(y + dy) * gw + x + dx] != null) {
+                if (MASK[y][x] == '.') miss++ else hit++
+            }
+            return hit / FILLED.toDouble() - miss / EMPTY.toDouble()
+        }
+        var at = last?.takeIf { score(it.first, it.second) >= GOOD }
+        if (at == null) {
+            var best = GOOD
+            for (dy in 0..2 * REACH) for (dx in 0..2 * REACH) {
+                val v = score(dx, dy)
+                if (v > best) { best = v; at = dx to dy }
+            }
+        }
+        last = at ?: return null
+        val (dx, dy) = at
+        fun part(k: Char): Wear? {
+            val n = IntArray(4); var all = 0
+            for (y in MASK.indices) for (x in MASK[y].indices) if (MASK[y][x] == k) {
+                all++; grid[(y + dy) * gw + x + dx]?.let { n[it.ordinal]++ }
+            }
+            val i = n.indices.maxByOrNull { n[it] }!!
+            return if (n[i] >= all * 0.45) Wear.values()[i] else null
+        }
+        return Car(part('N') ?: return null, part('L'), part('R'), part('X'), part('a'), part('b'), part('c'), part('d'))
+    }
+
+    companion object {
+        private const val REACH = 25
+        private const val GOOD = 0.55
+        private val MASK = arrayOf(
+        ".........bbbbbbbb................dddddd..........",
+        "..RRRRR..bbbbbbbb...............dddddddd.........",
+        "..RRRRR..bbbbbbbb...............dddddddd.........",
+        "..RRRRR..bbbbbbbb...............dddddddd.........",
+        "..RRRRR...bbbbbb.................dddddd...XXXXX..",
+        "..RRRRR.....NNN..............NNNNNNNNNN..XXXXXX..",
+        "..RRRRR.....NNNN.........NN.NNNNNNNNNNN..XXXXXX..",
+        "..RRRRR.....NN.N........NNN.NNNNNNNNNNN..XXXXXX..",
+        "..RRRRR...............NNNNN.NNNNNNNNNNN..XXXXXX..",
+        "..RRRRRRNNNNNNNNNNNNNNNNNNN.NNNNNNNNNNNN.XXXXXX..",
+        ".NNNNNNNNNNNNNNNNNNNNNN.NNNNNNN.NNNNNNNNNXXXXXX..",
+        ".NNNNNNNNNNNNNNNNNNNNNN.NNNNNNN.NNNNNNNNNXXXXXX..",
+        ".NNNNNNNNNNNNNNNNNNNNNN.NNNNNNN.NNNNNNNNNXXXXXX..",
+        ".NNNNNNNNNNNNNNNNNNNNNNNNNN..NNNNNNNNNNN.XXXXXX..",
+        "..LLLL................NNNNN.NNNNNNNNNNN..XXXXXX..",
+        ".LLLLLL.....NN.N........NNN.NNNNNNNNNNN..XXXXXX..",
+        ".LLLLLL.....NNNN.........NN.NNNNNNNNNNN..XXXXXX..",
+        "..LLLLL.....NNN.............NNNNNNNNNNN..XXXXXX..",
+        ".LLLLLL...aaaaaa.................cccccc..XXXXXX..",
+        "..LLLLL..aaaaaaaa...............cccccccc.........",
+        "..LLLLL..aaaaaaaa...............cccccccc.........",
+        "..LLLLL..aaaaaaaa...............cccccccc.........",
+        ".........aaaaaaaa................ccccccc.........",
         )
+        private val FILLED = MASK.sumOf { r -> r.count { it != '.' } }
+        private val EMPTY = MASK.sumOf { r -> r.count { it == '.' } }
     }
 }

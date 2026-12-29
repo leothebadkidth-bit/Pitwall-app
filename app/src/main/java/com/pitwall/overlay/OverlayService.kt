@@ -40,6 +40,8 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
 
     private lateinit var prefs: Prefs
     private lateinit var engine: RaceEngine
+    private val carIcon = CarIcon()
+    private var readingAge = false
     private lateinit var radioBox: RadioBox
     private var ttsReady = false
     private var useThai = true
@@ -229,14 +231,37 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
             val b = l.boundingBox
             b == null || own.none { it.contains(b.centerX(), b.centerY()) }
         }
-        engine.onScreen(rows(lines), rowPosition(lines)).forEach { say(it) }
+        val words = lines.flatMap { it.elements }.mapNotNull { e ->
+            e.boundingBox?.let { Word(e.text.uppercase(Locale.US), it.left, it.top, it.right, it.bottom) }
+        }
+        val px = IntArray(frame.width * frame.height)
+        frame.getPixels(px, 0, frame.width, 0, 0, frame.width, frame.height)
+        val pixel = { x: Int, y: Int -> if (x in 0 until frame.width && y in 0 until frame.height) px[y * frame.width + x] else 0 }
+        val row = Board.read(words, m.heightPixels, engine.driver, pixel) ?: Board.read(words, m.heightPixels, prefs.driver, pixel)
+        engine.onScreen(rows(lines), row?.pos ?: rowPosition(lines)).forEach { say(it) }
+        engine.onBoard(row).forEach { say(it) }
+        row?.ring?.let { readTyreAge(frame, it) }
         if (m.widthPixels > m.heightPixels) {
-            engine.onWheels(CarIcon.read(m.widthPixels, m.heightPixels) { x, y ->
-                val fx = x + dx; val fy = y + dy
-                if (fx in 0 until frame.width && fy in 0 until frame.height) frame.getPixel(fx, fy) else 0
-            }).forEach { say(it) }
+            engine.onCar(carIcon.read(m.widthPixels, m.heightPixels) { x, y -> pixel(x + dx, y + dy) }).forEach { say(it) }
         }
         refreshUI()
+    }
+
+    /** ตัดเลขในวงกลมมาขยายแล้วอ่านแยก เพราะตัวเล็กเกินกว่าจะอ่านจากภาพเต็ม */
+    private fun readTyreAge(frame: Bitmap, ring: Ring) {
+        if (readingAge) return
+        val r = (ring.radius * 0.75).toInt()
+        if (r < 4 || ring.cx - r < 0 || ring.cy - r < 0 || ring.cx + r >= frame.width || ring.cy + r >= frame.height) return
+        val cut = Bitmap.createBitmap(frame, ring.cx - r, ring.cy - r, 2 * r, 2 * r)
+        val canvasBmp = Bitmap.createBitmap(320, 160, Bitmap.Config.ARGB_8888)
+        Canvas(canvasBmp).apply {
+            drawColor(Color.BLACK)
+            drawBitmap(cut, null, Rect(100, 20, 220, 140), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        readingAge = true
+        ocr.process(InputImage.fromBitmap(canvasBmp, 0))
+            .addOnSuccessListener { t -> t.text.trim().replace("O", "0").toIntOrNull()?.let { engine.onTyreAge(it) } }
+            .addOnCompleteListener { readingAge = false }
     }
 
     /** เรียงข้อความที่อยู่แถวเดียวกันบนจอให้ติดกัน เช่น "24" กับ "MAI" */
@@ -263,15 +288,18 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
 
     private fun refreshUI() {
         val e = engine
-        val lap = if (e.retired) "ออกจากการแข่ง" else if (e.isQuali) "ควอลิฟาย ${e.timeLeft ?: ""}" else if (e.lap == 0) "รอบ --" else if (e.totalLaps > 0) "รอบ ${e.lap}/${e.totalLaps}" else "รอบ ${e.lap}"
-        val ws = e.wheels
+        val lap = if (e.finished) "จบการแข่ง" else if (e.retired) "ออกจากการแข่ง" else if (e.isQuali) "ควอลิฟาย ${e.timeLeft ?: ""}" else if (e.lap == 0) "รอบ --" else if (e.totalLaps > 0) "รอบ ${e.lap}/${e.totalLaps}" else "รอบ ${e.lap}"
+        val c = e.car
         fun dot(w: Wear?) = w?.dot ?: "❌"
-        val tyres = if (ws != null) "ยาง หน้า ${dot(ws.fl)}${dot(ws.fr)} หลัง ${dot(ws.rl)}${dot(ws.rr)}" else "ยาง ≈${e.wear}% (${e.tire})"
-        val bad = ws?.worst?.let { it >= Wear.ORANGE } ?: (e.wear <= 25)
-        val mid = ws?.worst?.let { it == Wear.YELLOW } ?: (e.wear <= 50)
+        val age = e.tyreAge?.let { " $it รอบ" } ?: ""
+        val tyres = if (c != null) "${e.tire}$age หน้า ${dot(c.fl)}${dot(c.fr)} หลัง ${dot(c.rl)}${dot(c.rr)}" else "${e.tire}$age ≈${e.wear}%"
+        val bad = c?.worstTyre?.let { it >= Wear.ORANGE } ?: (e.wear <= 25)
+        val mid = c?.worstTyre?.let { it == Wear.YELLOW } ?: (e.wear <= 50)
+        val gap = e.gapAhead?.let { g -> "${e.ahead} +${String.format(Locale.US, "%.1f", g)} | " } ?: ""
+        val wing = if (c?.wingBroken == true) "⚠️ปีกหน้า | " else ""
         mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | $tyres"
         mainTxt.setTextColor(if (bad) Color.RED else if (mid) Color.YELLOW else Color.WHITE)
-        subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
+        subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}$wing${gap}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
     }
 
     private fun buildHud() {

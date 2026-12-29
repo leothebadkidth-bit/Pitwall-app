@@ -63,20 +63,75 @@ class RaceEngineTest {
         assertEquals(1, e.see("16:55 QUALI\nRETIRED\n24 MAI", 5).size); assertTrue(e.retired)
         e.see("LAP 1/20", 6); assertFalse(e.retired); assertEquals(1, e.lap)
     }
-    @Test fun readsRealCarIcon() {
-        val rows = javaClass.getResource("/car_icon.txt")!!.readText().trim().lines()
-        val w = CarIcon.read(2436, 1080) { x, y ->
-            rows[(y - 414) / 2].substring((x - 1900) / 2 * 6).take(6).toInt(16)
+    private fun shot(name: String): Triple<Int, Int, (Int, Int) -> Int> {
+        val d = java.io.DataInputStream(java.util.zip.GZIPInputStream(javaClass.getResourceAsStream("/$name.gz")!!))
+        val (w, h, x0, y0, cw) = List(5) { d.readInt() }; val ch = d.readInt()
+        val b = ByteArray(cw * ch * 3); d.readFully(b)
+        return Triple(w, h) { x, y ->
+            if (x - x0 in 0 until cw && y - y0 in 0 until ch) {
+                val i = ((y - y0) * cw + x - x0) * 3
+                (b[i].toInt() and 255 shl 16) or (b[i + 1].toInt() and 255 shl 8) or (b[i + 2].toInt() and 255)
+            } else 0
         }
-        assertEquals(Wheels(Wear.YELLOW, null, Wear.YELLOW, Wear.YELLOW), w)
-        assertNull(CarIcon.read(2436, 1080) { _, _ -> 0x404040 })
     }
-    @Test fun tyreColoursDriveTheBoxCall() {
+    private fun car(name: String) = shot(name).let { (w, h, p) -> CarIcon().read(w, h, p) }
+
+    @Test fun readsRealCarIcons() {
+        val g = Wear.GREEN; val y = Wear.YELLOW; val o = Wear.ORANGE
+        assertEquals(Car(y, g, g, g, y, null, y, y), car("leo_car"))
+        assertEquals(Car(g, g, g, g, g, g, g, g), car("car157"))
+        assertEquals(Car(y, g, g, g, y, y, y, y), car("car283"))
+        assertEquals(Car(g, g, g, g, o, o, o, o), car("car787"))
+        assertEquals(Car(y, null, g, g, y, y, y, y), car("car1164"))
+        assertEquals(Car(y, null, g, g, o, o, o, o), car("car1416"))
+        assertNull(CarIcon().read(1280, 590) { _, _ -> 0x404040 })
+    }
+
+    /** ตำแหน่งคำวัดจากคลิปจริง: แถวละ 20 พิกเซล */
+    private fun words(vararg rows: Triple<Int, String, String>, y0: Int = 92) = rows.flatMapIndexed { i, (n, tag, gap) ->
+        val y = y0 + 20 * i
+        listOf(Word("%02d".format(n), 85, y - 5, 101, y + 5), Word(tag, 110, y - 5, 134, y + 5), Word(gap, 200, y - 5, 243, y + 5))
+    }
+    @Test fun findsPlayerRowTyreAndGapFromRealBoards() {
+        val (_, h, p) = shot("board787")
+        val w = words(Triple(1, "POL", "LAP"), Triple(2, "NOR", "+0.130"), Triple(3, "PIA", "+4.180"), Triple(4, "VER", "+10.848"))
+        val me = Board.read(w, h, null, p)!!
+        assertEquals("NOR", me.driver); assertEquals(2, me.pos); assertEquals("POL", me.ahead)
+        assertEquals(0.130, me.gapAhead!!, 1e-6); assertEquals("SOFT", me.ring?.compound)
+        val ver = Board.read(w, h, "VER", p)!!
+        assertEquals("HARD", ver.ring?.compound); assertEquals(6.668, ver.gapAhead!!, 1e-6)
+        val (_, h3, p3) = shot("board283")
+        assertEquals("MED", Board.read(words(Triple(1, "POL", "LAP"), Triple(2, "VER", "+1.343"), Triple(3, "PIA", "+2.274"), Triple(4, "ANT", "+3.623")), h3, "ANT", p3)!!.ring?.compound)
+        val (_, h2, p2) = shot("board1164")
+        val n = Board.read(words(Triple(1, "PIA", "LAP"), Triple(2, "NOR", "+0.316")), h2, null, p2)!!
+        assertEquals("NOR", n.driver); assertEquals("MED", n.ring?.compound)
+    }
+
+    private fun all(c: Wear) = Car(Wear.GREEN, Wear.GREEN, Wear.GREEN, Wear.GREEN, c, c, c, c)
+    private fun RaceEngine.car3(c: Car) = (1..3).flatMap { onCar(c) }
+    @Test fun raceLikeTheClip() {
         val e = RaceEngine("MAI")
-        fun all(c: Wear) = (1..3).flatMap { e.onWheels(Wheels(c, c, c, c)) }
-        assertEquals(0, all(Wear.GREEN).size); assertEquals(1, all(Wear.YELLOW).size)
-        assertEquals(1, all(Wear.ORANGE).size)
-        assertTrue(all(Wear.RED).single().en.startsWith("Box, box"))
-        assertTrue(all(Wear.GREEN).single().en.startsWith("Fresh"))
+        assertTrue(e.see("VIRTUAL SAFETY CAR\nLAP 1/ 19 RACE")[0].en.startsWith("Virtual"))
+        e.see("LAP 1/19", 4); assertFalse(e.isSC)
+        repeat(3) { e.onBoard(BoardRow("NOR", 18, "PER", 0.4, false, null, Ring("SOFT", 0, 0, 8))) }
+        assertEquals("NOR", e.driver); e.onTyreAge(1); e.onTyreAge(1)
+        assertEquals(0, e.car3(all(Wear.GREEN)).size)
+        e.see("LAP 2/19"); assertEquals(1, e.car3(all(Wear.YELLOW)).size)
+        e.see("LAP 3/19"); e.see("LAP 4/19"); e.see("LAP 5/19"); assertEquals(5, e.tyreAge)
+        assertTrue(e.car3(all(Wear.ORANGE)).single().en.contains("Pit window"))
+        assertTrue(e.see("LAP 6/19").none { it.en.startsWith("Box") })
+        e.see("CHOOSE A TYRE TO EXIT", 5)
+        assertEquals(1, e.see("LAP 6/19").size); assertEquals(0, e.tyreAge)
+        assertEquals(0, e.onBoard(BoardRow("NOR", 9, "TSU", null, true, null, Ring("MED", 0, 0, 8))).size)
+        repeat(2) { e.onBoard(BoardRow("NOR", 9, "TSU", null, true, null, Ring("MED", 0, 0, 8))) }
+        assertEquals("MED", e.tire); assertEquals(0, e.car3(all(Wear.GREEN)).size)
+        assertTrue(e.car3(all(Wear.GREEN).copy(wingL = null)).single().en.contains("left side"))
+        e.onScreen("X", 2); e.onScreen("X", 2)
+        assertTrue(e.see("RACE\n01 VER ENDED\n02 NOR +0.349").single().en.contains("P2")); assertTrue(e.finished)
+    }
+    @Test fun staysOutOnOrangeGetsBoxCall() {
+        val e = RaceEngine("MAI")
+        e.see("LAP 5/19"); e.car3(all(Wear.ORANGE)); e.see("LAP 6/19")
+        assertTrue(e.see("LAP 7/19").single().en.startsWith("Box, box")); assertTrue(e.see("LAP 8/19").none { it.en.startsWith("Box") })
     }
 }
