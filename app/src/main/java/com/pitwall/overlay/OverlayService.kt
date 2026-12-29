@@ -139,10 +139,10 @@ class OverlayService : Service() {
         // คำขึ้นต้นแบบคนพูดจริง ใช้กับเรื่องไม่ด่วนเท่านั้น
         val o = if (r.urgent) 0 else kotlin.random.Random.nextInt(3)
         val line = Radio(listOf("", "โอเค ", "เอาล่ะ ")[o] + r.th, listOf("", "Okay. ", "Right. ")[o] + r.en, r.urgent)
-        val text = if (voice.thai) line.th else line.en
+        val text = if (voice.thai) line.th else "${line.en}\n${r.th}"
         handler.removeCallbacks(hideBox)
         radioBox.show(text)
-        radioTxt.text = "📻 $text"
+        radioTxt.text = "📻 ${r.th}"
         audio.requestAudioFocus(focus)
         voice.speak(line) { finishTalking() }
     }

@@ -15,7 +15,7 @@ class Prefs(ctx: Context) {
         get() = p.getInt("color", COLORS[0])
         set(v) = p.edit().putInt("color", v).apply()
     var thai: Boolean
-        get() = p.getBoolean("thai", true)
+        get() = p.getBoolean("thai", false)
         set(v) = p.edit().putBoolean("thai", v).apply()
 
     /** เอฟเฟกต์วิทยุทีม */
@@ -26,9 +26,11 @@ class Prefs(ctx: Context) {
         get() = p.getFloat("pitch", 0.88f)
         set(v) = p.edit().putFloat("pitch", v).apply()
     fun voice(thai: Boolean): String? = p.getString(if (thai) "voiceTh" else "voiceEn", null)
+    fun useArchie(): Boolean = !thai && voice(false).let { it == null || it == ARCHIE }
     fun setVoice(thai: Boolean, name: String) = p.edit().putString(if (thai) "voiceTh" else "voiceEn", name).apply()
 
     companion object {
+        const val ARCHIE = "archie"
         val COLORS = listOf("#E10600", "#FF8000", "#00D2BE", "#3671C6", "#229971", "#FF87BC", "#F5D000")
             .map { android.graphics.Color.parseColor(it) }
     }

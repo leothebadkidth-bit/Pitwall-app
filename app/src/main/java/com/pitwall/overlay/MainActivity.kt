@@ -82,7 +82,7 @@ class MainActivity : Activity() {
         fun showVoice() {
             val v = voice?.voices() ?: emptyList()
             val i = v.indexOfFirst { it.name == prefs.voice(prefs.thai) }
-            btnVoice.text = if (v.isEmpty()) "เสียงคนพูด: ค่าเริ่มต้นของเครื่อง" else
+            btnVoice.text = if (prefs.useArchie()) "เสียงคนพูด: Archie วิศวกรอังกฤษ (AI)" else if (v.isEmpty()) "เสียงคนพูด: ค่าเริ่มต้นของเครื่อง" else
                 "เสียงคนพูด: ${if (i < 0) "ค่าเริ่มต้น" else "แบบที่ ${i + 1}" + if (v[i].isNetworkConnectionRequired) " (ใช้เน็ต)" else ""} จาก ${v.size}"
         }
         fun preview() { voice?.applySettings(); showVoice(); voice?.speak(sample) {} }
@@ -91,7 +91,9 @@ class MainActivity : Activity() {
         btnLang.setOnClickListener { prefs.thai = !prefs.thai; btnLang.text = langText(); preview() }
         btnVoice.setOnClickListener {
             val v = voice?.voices() ?: emptyList()
-            if (v.isNotEmpty()) prefs.setVoice(prefs.thai, v[(v.indexOfFirst { it.name == prefs.voice(prefs.thai) } + 1) % v.size].name)
+            val names = (if (prefs.thai) emptyList() else listOf(Prefs.ARCHIE)) + v.map { it.name }
+            val now = if (prefs.useArchie()) Prefs.ARCHIE else prefs.voice(prefs.thai)
+            if (names.isNotEmpty()) prefs.setVoice(prefs.thai, names[(names.indexOf(now) + 1) % names.size])
             preview()
         }
         val pitches = listOf(0.78f to "ทุ้มมาก", 0.88f to "ทุ้ม", 1.0f to "ปกติ")

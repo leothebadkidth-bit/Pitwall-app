@@ -25,6 +25,9 @@ class EngineerVoice(private val ctx: Context, private val prefs: Prefs, private 
     private var done: (() -> Unit)? = null
     private val timeout = Runnable { finish(job) }
     private lateinit var tts: TextToSpeech
+    private val archie: ClipVoice? by lazy {
+        try { ClipVoice(ctx.assets.open("archie.txt"), ctx.assets.open("archie.ulaw")) } catch (e: Exception) { null }
+    }
 
     var thai = prefs.thai; private set
 
@@ -56,8 +59,8 @@ class EngineerVoice(private val ctx: Context, private val prefs: Prefs, private 
     }
 
     fun applySettings() {
-        if (!ready) return
         thai = prefs.thai
+        if (!ready) return
         if (thai && tts.setLanguage(Locale("th", "TH")) < TextToSpeech.LANG_AVAILABLE) thai = false
         if (!thai) tts.setLanguage(Locale.UK)
         voices().firstOrNull { it.name == prefs.voice(thai) }?.let { tts.setVoice(it) }
@@ -71,6 +74,21 @@ class EngineerVoice(private val ctx: Context, private val prefs: Prefs, private 
         val id = ++job
         done = onDone
         main.postDelayed(timeout, if (ready) 20000 else 4000)
+        if (prefs.useArchie()) {
+            val clips = archie; val fx = prefs.radioFx
+            thread {
+                val f = file(id)
+                val ok = try {
+                    clips?.speak(r.en)?.let { f.writeBytes(RadioFx.writeWav(if (fx) RadioFx.apply(it) else it)) } != null
+                } catch (e: Exception) { false }
+                main.post { if (id == job && !closed) { if (ok) play(f, id) else deviceSpeak(r, id) } }
+            }
+            return
+        }
+        deviceSpeak(r, id)
+    }
+
+    private fun deviceSpeak(r: Radio, id: Int) {
         if (!ready) return
         val text = if (thai) r.th else r.en
         val ok = if (prefs.radioFx) tts.synthesizeToFile(text, null, file(id), "fx$id") else tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "plain$id")
