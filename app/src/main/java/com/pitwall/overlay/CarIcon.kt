@@ -2,6 +2,9 @@ package com.pitwall.overlay
 
 enum class Wear(val dot: String) { GREEN("🟢"), YELLOW("🟡"), ORANGE("🟠"), RED("🔴") }
 
+/** อุณหภูมิยางตามสีไอคอนล้อ ฟ้าคือเย็น เขียวคือพอดี */
+enum class Heat { COLD, GOOD, WARM, HOT }
+
 /** สีของแต่ละชิ้นในไอคอนรถ null = ชิ้นนั้นเป็นสีดำหรือหายไป */
 data class Car(
     val body: Wear?, val wingL: Wear?, val wingR: Wear?, val rearWing: Wear?,
@@ -18,6 +21,10 @@ object Colors {
     fun isBlue(argb: Int): Boolean {
         val r = argb shr 16 and 255; val g = argb shr 8 and 255; val b = argb and 255
         return b > 130 && b > r * 1.3 && b > g * 1.25
+    }
+    fun isCyan(argb: Int): Boolean {
+        val r = argb shr 16 and 255; val g = argb shr 8 and 255; val b = argb and 255
+        return g > 150 && b > 150 && r < minOf(g, b) * 0.6 && kotlin.math.abs(g - b) < 70
     }
     fun isDark(argb: Int) = maxOf(argb shr 16 and 255, argb shr 8 and 255, argb and 255) < 70
 
@@ -49,6 +56,8 @@ object Colors {
  */
 class CarIcon {
     private var last: Pair<Int, Int>? = null
+    /** ตำแหน่งล่าสุดที่เจอไอคอนรถ ใช้ต่อได้แม้ตอนเปิดปีก */
+    private var place: Pair<Int, Int>? = null
 
     fun read(w: Int, h: Int, pixel: (Int, Int) -> Int): Car? {
         val s = h / 1080.0
@@ -79,6 +88,7 @@ class CarIcon {
             }
         }
         last = at ?: return null
+        place = at
         val (dx, dy) = at
         fun share(k: Char, test: (Int) -> Boolean): Double {
             var n = 0; var all = 0
@@ -99,7 +109,30 @@ class CarIcon {
             share('L', Colors::isDark) > 0.55, share('R', Colors::isDark) > 0.55)
     }
 
+    /** อ่านสีวงล้อข้างตัวเลขอุณหภูมิ อยู่ห่างจากไอคอนรถคงที่ ต้องเรียกหลัง read */
+    fun heat(w: Int, h: Int, pixel: (Int, Int) -> Int): Heat? {
+        val (dx, dy) = place ?: return null
+        val s = h / 1080.0
+        val x0 = w - (532 - 2 * (dx - REACH)) * s; val y0 = (417 + 2 * (dy - REACH)) * s
+        var best: Heat? = null; var bestN = RING * 7 / 10
+        for (ox in 330..358 step 3) for (oy in 17..28 step 3) {
+            val n = IntArray(4)
+            for (i in 0 until RING) {
+                val a = 2 * Math.PI * i / RING
+                val p = pixel((x0 + (ox + 21.5 * Math.cos(a)) * s).toInt(), (y0 + (oy + 21.5 * Math.sin(a)) * s).toInt())
+                val k = if (Colors.isCyan(p)) Heat.COLD else when (Colors.classify(p)) {
+                    Wear.GREEN -> Heat.GOOD; Wear.YELLOW -> Heat.WARM; Wear.ORANGE, Wear.RED -> Heat.HOT; else -> null
+                }
+                if (k != null) n[k.ordinal]++
+            }
+            val i = n.indices.maxByOrNull { n[it] }!!
+            if (n[i] > bestN) { bestN = n[i]; best = Heat.values()[i] }
+        }
+        return best
+    }
+
     companion object {
+        private const val RING = 32
         private const val REACH = 25
         private const val GOOD = 0.55
         private val MASK = arrayOf(

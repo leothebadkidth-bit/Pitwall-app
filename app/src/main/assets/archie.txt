@@ -259,3 +259,66 @@
 3024720	29880	Copy. Box this lap, crew is ready.
 3054600	4440	Okay.
 3059040	4920	Right.
+3063960	10560	79
+3074520	5520	80
+3080040	7920	81
+3087960	7920	82
+3095880	8760	83
+3104640	8520	84
+3113160	9480	85
+3122640	9840	86
+3132480	8880	87
+3141360	7800	88
+3149160	7800	89
+3156960	6360	90
+3163320	7680	91
+3171000	6840	92
+3177840	8400	93
+3186240	8040	94
+3194280	7920	95
+3202200	9840	96
+3212040	8880	97
+3220920	7800	98
+3228720	7560	99
+3236280	7440	100
+3243720	11520	101
+3255240	11880	102
+3267120	12240	103
+3279360	12960	104
+3292320	13680	105
+3306000	15360	106
+3321360	13080	107
+3334440	12120	108
+3346560	12480	109
+3359040	13080	110
+3372120	15720	Tyre temperature,
+3387840	7320	degrees.
+3395160	34200	Tyres are cold. Build the temperature before you push.
+3429360	28080	Tyres are still cold. Careful on the brakes.
+3457440	25440	Cold tyres. Easy on the out lap.
+3482880	15840	Keep some heat in the tyres.
+3498720	24360	Tyres are in the window. You can push now.
+3523080	12600	Tyre temps look good.
+3535680	34080	Tyres are overheating. Lift and coast, bring them down.
+3569760	36840	Tyre temps are too high. Ease off in the fast corners.
+3606600	14880	Car looks healthy from here.
+3621480	22320	Damage is minor. We can carry on.
+3643800	29400	Damage is getting worse. Stay off the kerbs.
+3673200	26760	Damage is critical. Box when you can.
+3699960	31320	Front wing is damaged. We can change it at the stop.
+3731280	23640	Car is repaired. You are good to go.
+3754920	15480	Tyres are still in good shape.
+3770400	21720	Tyres are holding up, some wear.
+3792120	26280	Some drop off now. Manage the tyres.
+3818400	18360	Fronts are going off first.
+3836760	16680	Rears are going off first.
+3853440	33480	Okay, we are boxing. Box, box.
+3886920	22200	You are within a second. Go get him.
+3909120	15960	We are catching the car ahead.
+3925080	20640	We are losing time to the car ahead.
+3945720	22560	We are pulling away from the car behind.
+3968280	30360	Car behind is faster. Be ready to defend.
+3998640	17880	Pace is good. Keep it there.
+4016520	17520	Nice move. Well done.
+4034040	27600	Halfway there. You are doing a great job.
+4061640	19200	Three laps to go. Keep it clean.

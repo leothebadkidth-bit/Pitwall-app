@@ -63,7 +63,7 @@ class OverlayService : Service() {
         director.talk = prefs.talk
         buildHud()
         radioBox = RadioBox(this, wm, prefs.team, prefs.driver, prefs.color)
-        ask = AskButton(this, wm, prefs) { say(engine.report()) }
+        ask = AskButton(this, wm, prefs) { answer() }
         ask.setShown(prefs.askButton)
         voice = EngineerVoice(this, prefs) {
             if (prefs.thai && !it.thai) Toast.makeText(this, "เครื่องนี้ไม่มีเสียงไทย จะใช้เสียงอังกฤษแทน", Toast.LENGTH_LONG).show()
@@ -127,6 +127,16 @@ class OverlayService : Service() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private var lastAsk = 0L
+
+    /** แตะครั้งแรกตอบสถานการณ์แข่ง แตะซ้ำภายใน 20 วินาทีตอบสภาพยางและรถ */
+    private fun answer() {
+        val now = SystemClock.elapsedRealtime()
+        val again = now - lastAsk < 20_000
+        lastAsk = if (again) 0 else now
+        say(if (again) engine.carReport() else engine.report())
     }
 
     private fun say(r: Radio) {
@@ -236,9 +246,11 @@ class OverlayService : Service() {
         engine.onBoard(row).forEach { say(it) }
         row?.ring?.let { readTyreAge(frame, it) }
         if (m.widthPixels > m.heightPixels) {
-            engine.onCar(carIcon.read(m.widthPixels, m.heightPixels) { x, y -> pixel(x + dx, y + dy) }).forEach { say(it) }
+            val at = { x: Int, y: Int -> pixel(x + dx, y + dy) }
+            engine.onCar(carIcon.read(m.widthPixels, m.heightPixels, at)).forEach { say(it) }
+            engine.onHeat(carIcon.heat(m.widthPixels, m.heightPixels, at))?.let { say(it) }
         }
-        if (director.wantsInfo(SystemClock.elapsedRealtime())) engine.gapUpdate()?.let { say(it) }
+        if (director.wantsInfo(SystemClock.elapsedRealtime())) engine.smallTalk()?.let { say(it) }
         refreshUI()
     }
 
@@ -284,7 +296,7 @@ class OverlayService : Service() {
         val wing = if (c?.brokenL == true || c?.brokenR == true) "⚠️ปีกหน้า | " else ""
         mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | $tyres"
         mainTxt.setTextColor(if (bad) Color.RED else if (mid) Color.YELLOW else Color.WHITE)
-        subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}$wing${gap}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
+        subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}$wing${gap}${when (e.heat) { Heat.COLD -> "🔵"; Heat.GOOD -> "🟢"; Heat.WARM -> "🟡"; Heat.HOT -> "🔴"; null -> "" }}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
     }
 
     private fun buildHud() {

@@ -30,6 +30,7 @@ class Director(var talk: Talk = Talk.NORMAL) {
             r.topic == "ask" -> 0
             r.urgent -> 1_500
             r.topic == "alert" || r.topic == "tyre" -> 15_000
+            r.topic == "temp" -> minOf(20_000L, talk.quietMs)
             else -> talk.quietMs
         }
         if (now - lastEnd < quiet) return null
@@ -44,6 +45,6 @@ class Director(var talk: Talk = Talk.NORMAL) {
     fun ended(now: Long) { lastEnd = now }
 
     private fun rank(r: Radio) = if (r.topic == "ask") 3 else if (r.urgent) 2 else if (r.topic == "alert" || r.topic == "tyre") 1 else 0
-    private fun fresh(r: Radio) = if (r.urgent) 20_000L else if (r.topic == "tyre") 30_000L else 6_000L
-    private fun cooldown(r: Radio) = if (r.topic == "alert") 90_000L else 0L
+    private fun fresh(r: Radio) = if (r.urgent) 20_000L else if (r.topic == "tyre") 30_000L else if (r.topic == "temp") 12_000L else 6_000L
+    private fun cooldown(r: Radio) = if (r.topic == "alert") 90_000L else if (r.topic == "temp") 120_000L else 0L
 }

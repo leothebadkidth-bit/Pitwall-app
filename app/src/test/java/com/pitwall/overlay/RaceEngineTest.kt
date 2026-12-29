@@ -173,4 +173,34 @@ class RaceEngineTest {
         val c = Board.read(w, 590, "NOR", none)!!
         assertEquals(5, c.pos); assertEquals(0.856, c.gapAhead!!, 1e-6); assertEquals(2.864, c.gapBehind!!, 1e-6)
     }
+
+    @Test fun readsTyreHeatFromRealFrames() {
+        fun heat(n: String) = shot(n).let { (w, h, p) -> CarIcon().run { read(w, h, p); heat(w, h, p) } }
+        assertEquals(Heat.GOOD, heat("leo_car")); assertEquals(Heat.GOOD, heat("heatgood")); assertEquals(Heat.GOOD, heat("heatyellowbg"))
+        assertEquals(Heat.COLD, heat("heatcold")); assertEquals(Heat.COLD, heat("heatcold2"))
+    }
+    @Test fun heatTalk() {
+        val e = RaceEngine("NOR"); e.see("LAP 2/19")
+        fun h(x: Heat, n: Int = 5) = (1..n).mapNotNull { e.onHeat(x) }
+        assertEquals(0, h(Heat.GOOD).size); assertEquals(0, h(Heat.COLD, 3).size); assertEquals(0, h(Heat.GOOD).size)
+        assertTrue(h(Heat.COLD).single().en.contains("cold")); assertTrue(h(Heat.GOOD).single().en.contains("in the window"))
+        assertEquals("alert", h(Heat.HOT).single().topic)
+    }
+    private val clips = java.io.File("src/main/assets").let { ClipVoice(it.resolve("archie.txt").inputStream(), it.resolve("archie.ulaw").inputStream()) }
+    @Test fun carReportsAreSpeakable() {
+        for (t in Wear.values()) for (b in Wear.values()) for (h in Heat.values()) {
+            val e = RaceEngine("NOR"); e.see("LAP 3/19\n94° KPH")
+            val c = Car(b, Wear.GREEN, Wear.GREEN, Wear.GREEN, t, t, Wear.GREEN, Wear.GREEN, brokenL = b == Wear.RED)
+            repeat(9) { e.onCar(c); e.onHeat(h) }
+            for (r in listOf(e.carReport(), e.report(), e.smallTalk()!!)) assertNotNull(r.en, clips.plan(r.en))
+            assertTrue(e.carReport().en.startsWith("Tyre temperature, 94 degrees."))
+        }
+    }
+    @Test fun gapTipsVaryAndFollowTheTrend() {
+        val e = RaceEngine("NOR")
+        fun row(f: Double, b: Double) = BoardRow("NOR", 3, "POL", f, false, null, null, "PIA", b)
+        e.see("LAP 8/19"); e.onBoard(row(4.0, 5.0)); e.gapUpdate()
+        e.see("LAP 9/19"); e.onBoard(row(3.0, 5.0)); val m = e.gapUpdate()!!
+        assertTrue(m.en.endsWith("We are catching the car ahead.")); assertNotNull(clips.plan(m.en))
+    }
 }

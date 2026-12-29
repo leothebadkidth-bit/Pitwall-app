@@ -21,7 +21,7 @@ class ClipVoiceTest {
     /** ทุกประโยคอังกฤษในโค้ดต้องพูดด้วยคลิปที่อัดไว้ได้ */
     @Test fun everyEngineLineIsRecorded() {
         val src = File("src/main/java/com/pitwall/overlay")
-        val fill = listOf("p" to 3, "pos" to 4, "lap" to 7, "n" to 9, "it" to 16, "tyreAge" to 5, "sector" to 2, "mark" to 5)
+        val fill = listOf("p" to 3, "pos" to 4, "lap" to 7, "n" to 9, "it" to 16, "t" to 94, "tyreAge" to 5, "sector" to 2, "mark" to 5)
         val missing = mutableListOf<String>(); var count = 0
         for (f in listOf("RaceEngine.kt", "OverlayService.kt", "MainActivity.kt")) {
             Regex("\"[^\"\\n]*[฀-๿][^\"\\n]*\",\\s*\"([A-Z][^\"\\n]*)\"").findAll(src.resolve(f).readText()).forEach { m ->
