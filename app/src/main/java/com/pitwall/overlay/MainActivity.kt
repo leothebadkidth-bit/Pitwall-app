@@ -22,6 +22,9 @@ class MainActivity : Activity() {
 
     private lateinit var projectionManager: MediaProjectionManager
     private val REQ_MEDIA_PROJECTION = 202
+    private var voice: EngineerVoice? = null
+
+    override fun onDestroy() { voice?.close(); super.onDestroy() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,8 +76,39 @@ class MainActivity : Activity() {
         fun langText() = if (prefs.thai) "เสียงวิศวกร: ไทย" else "เสียงวิศวกร: English"
         val btnLang = Button(this).apply {
             text = langText()
-            setOnClickListener { prefs.thai = !prefs.thai; text = langText() }
         }
+        val sample = Radio("บ็อกซ์ บ็อกซ์ ยางหมดแล้ว เข้าพิทรอบนี้", "Box, box. Tyres are finished. Box this lap.", true)
+        val btnVoice = Button(this)
+        fun showVoice() {
+            val v = voice?.voices() ?: emptyList()
+            val i = v.indexOfFirst { it.name == prefs.voice(prefs.thai) }
+            btnVoice.text = if (v.isEmpty()) "เสียงคนพูด: ค่าเริ่มต้นของเครื่อง" else
+                "เสียงคนพูด: ${if (i < 0) "ค่าเริ่มต้น" else "แบบที่ ${i + 1}" + if (v[i].isNetworkConnectionRequired) " (ใช้เน็ต)" else ""} จาก ${v.size}"
+        }
+        fun preview() { voice?.applySettings(); showVoice(); voice?.speak(sample) {} }
+        voice = EngineerVoice(this, prefs) { showVoice() }
+        showVoice()
+        btnLang.setOnClickListener { prefs.thai = !prefs.thai; btnLang.text = langText(); preview() }
+        btnVoice.setOnClickListener {
+            val v = voice?.voices() ?: emptyList()
+            if (v.isNotEmpty()) prefs.setVoice(prefs.thai, v[(v.indexOfFirst { it.name == prefs.voice(prefs.thai) } + 1) % v.size].name)
+            preview()
+        }
+        val pitches = listOf(0.78f to "ทุ้มมาก", 0.88f to "ทุ้ม", 1.0f to "ปกติ")
+        fun pitchText() = "โทนเสียง: ${pitches.firstOrNull { it.first == prefs.pitch }?.second ?: "ทุ้ม"}"
+        val btnPitch = Button(this).apply {
+            text = pitchText()
+            setOnClickListener {
+                prefs.pitch = pitches[(pitches.indexOfFirst { it.first == prefs.pitch } + 1) % pitches.size].first
+                text = pitchText(); preview()
+            }
+        }
+        fun fxText() = if (prefs.radioFx) "เอฟเฟกต์วิทยุทีม: เปิด" else "เอฟเฟกต์วิทยุทีม: ปิด"
+        val btnFx = Button(this).apply {
+            text = fxText()
+            setOnClickListener { prefs.radioFx = !prefs.radioFx; text = fxText(); preview() }
+        }
+        val btnTry = Button(this).apply { text = "▶ ลองฟังเสียง"; setOnClickListener { preview() } }
 
         val btnStart = Button(this).apply {
             text = "👁️ เปิดระบบอ่านหน้าจอ + HUD"
@@ -115,7 +149,7 @@ class MainActivity : Activity() {
         root.addView(label("ชื่อทีมบนกล่องวิทยุ"))
         root.addView(teamField)
         root.addView(btnColor)
-        root.addView(btnLang)
+        listOf(btnLang, btnVoice, btnPitch, btnFx, btnTry).forEach { root.addView(it) }
         root.addView(btnStart)
         root.addView(btnStop)
         setContentView(android.widget.ScrollView(this).apply { isFillViewport = true; addView(root) })

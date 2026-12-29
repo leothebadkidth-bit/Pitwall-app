@@ -11,8 +11,8 @@ android {
         applicationId = "com.pitwall.overlay"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "4.0-Race"
+        versionCode = 6
+        versionName = "4.1-Voice"
     }
 
     buildTypes {

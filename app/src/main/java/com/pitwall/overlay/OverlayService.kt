@@ -9,8 +9,6 @@ import android.hardware.display.*
 import android.media.*
 import android.media.projection.*
 import android.os.*
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.DisplayMetrics
 import android.view.*
 import android.widget.*
@@ -20,7 +18,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.Locale
 
-class OverlayService : Service(), TextToSpeech.OnInitListener {
+class OverlayService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var rootView: LinearLayout
@@ -31,7 +29,7 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
     private lateinit var radioTxt: TextView
     private lateinit var statusTxt: TextView
 
-    private var tts: TextToSpeech? = null
+    private lateinit var voice: EngineerVoice
     private var projection: MediaProjection? = null
     private var vDisplay: VirtualDisplay? = null
     private var reader: ImageReader? = null
@@ -43,8 +41,6 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
     private val carIcon = CarIcon()
     private var readingAge = false
     private lateinit var radioBox: RadioBox
-    private var ttsReady = false
-    private var useThai = true
     private val queue = ArrayDeque<Radio>()
     private var talking = false
     private val hideBox = Runnable { radioBox.hide() }
@@ -62,11 +58,13 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        useThai = prefs.thai
         engine = RaceEngine(prefs.driver)
         buildHud()
         radioBox = RadioBox(this, wm, prefs.team, prefs.driver, prefs.color)
-        tts = TextToSpeech(this, this)
+        voice = EngineerVoice(this, prefs) {
+            if (prefs.thai && !it.thai) Toast.makeText(this, "เครื่องนี้ไม่มีเสียงไทย จะใช้เสียงอังกฤษแทน", Toast.LENGTH_LONG).show()
+            say(Radio("เช็กวิทยุ วิศวกรพร้อมแล้ว", "Radio check. Your engineer is ready."))
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -127,28 +125,6 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         return START_NOT_STICKY
     }
 
-    override fun onInit(status: Int) {
-        val t = tts
-        if (status == TextToSpeech.SUCCESS && t != null) {
-            if (useThai && t.setLanguage(Locale("th", "TH")) < TextToSpeech.LANG_AVAILABLE) {
-                useThai = false
-                Toast.makeText(this, "เครื่องนี้ไม่มีเสียงไทย จะใช้เสียงอังกฤษแทน", Toast.LENGTH_LONG).show()
-            }
-            if (!useThai) t.setLanguage(Locale.UK)
-            t.setAudioAttributes(voiceAttrs)
-            t.setSpeechRate(1.1f)
-            t.setPitch(0.9f)
-            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { handler.post { finishTalking() } }
-                @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { handler.post { finishTalking() } }
-            })
-            ttsReady = true
-        }
-        say(Radio("เช็กวิทยุ วิศวกรพร้อมแล้ว", "Radio check. Your engineer is ready."))
-    }
-
     private fun say(r: Radio) {
         // เรื่องด่วนแทรกหน้าคิวและทิ้งเรื่องทั่วไปที่ค้างอยู่
         if (r.urgent) queue.removeAll { !it.urgent }
@@ -160,13 +136,15 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         if (talking) return
         val r = queue.removeFirstOrNull() ?: return
         talking = true
-        val text = if (useThai) r.th else r.en
+        // คำขึ้นต้นแบบคนพูดจริง ใช้กับเรื่องไม่ด่วนเท่านั้น
+        val o = if (r.urgent) 0 else kotlin.random.Random.nextInt(3)
+        val line = Radio(listOf("", "โอเค ", "เอาล่ะ ")[o] + r.th, listOf("", "Okay. ", "Right. ")[o] + r.en, r.urgent)
+        val text = if (voice.thai) line.th else line.en
         handler.removeCallbacks(hideBox)
         radioBox.show(text)
         radioTxt.text = "📻 $text"
         audio.requestAudioFocus(focus)
-        val ok = ttsReady && tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "radio") == TextToSpeech.SUCCESS
-        if (!ok) handler.postDelayed({ finishTalking() }, 4000)
+        voice.speak(line) { finishTalking() }
     }
 
     private fun finishTalking() {
@@ -369,7 +347,7 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         vDisplay?.release()
         projection?.stop()
         reader?.close()
-        tts?.shutdown()
+        if (::voice.isInitialized) voice.close()
         audio.abandonAudioFocusRequest(focus)
         if (::radioBox.isInitialized) radioBox.remove()
         if (::rootView.isInitialized) wm.removeView(rootView)
