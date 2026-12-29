@@ -27,17 +27,18 @@ class ClipVoiceTest {
             Regex("\"[^\"\\n]*[฀-๿][^\"\\n]*\",\\s*\"([A-Z][^\"\\n]*)\"").findAll(src.resolve(f).readText()).forEach { m ->
                 var t = m.groupValues[1]
                 if (t.contains("mark minute")) return@forEach
-                t = t.replace("\${name.second}", "front left").replace("\$en", "left side").replace("\${n(b)}", "0.7")
+                t = t.replace("\${name.second}", "front left").replace("\$en", "left side").replace("\${sec(b)}", "0.7")
                 fill.forEach { (k, x) -> t = t.replace(Regex("\\$" + k + "\\b"), "$x") }
                 count++
                 if (v.plan(t) == null) missing += t
             }
         }
         listOf("Less than 5 minutes remaining.", "Less than 1 minute remaining.", "Qualifying. Session time remaining, 16 minutes. Warm the tyres and find a gap.",
+            "P3. Gap ahead, 0.4. Tyres are orange. Pit window is open.", "Gap ahead, 12 seconds. Car behind, 0.8. Watch your mirrors.",
             "We have a 10 second penalty. Keep it clean.", "We have a time penalty. Keep it clean.", "Right. Car behind, 1.2. Watch your mirrors.",
             "Front wing damage, both sides. Expect understeer.", "Gap ahead, 0.4. Keep the pressure on.", "P4. Gap ahead, 12. seconds. Car behind, 0.8. Tyres are 6 laps old.").forEach { if (v.plan(it) == null) missing += it }
         for (n in 0..78) assertNotNull(v.plan("Lap $n."))
         for (n in 0..99) assertNotNull(v.plan("Gap ahead, ${n / 10}.${n % 10}."))
-        assertEquals(emptyList<String>(), missing); assertTrue("found $count", count > 20)
+        if (missing.isNotEmpty()) println("MISSING $missing"); assertEquals(emptyList<String>(), missing); assertTrue("found $count", count > 20)
     }
 }

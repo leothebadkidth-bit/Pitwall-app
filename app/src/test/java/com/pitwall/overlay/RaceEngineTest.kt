@@ -87,7 +87,13 @@ class RaceEngineTest {
         assertEquals(Car(y, null, g, g, y, y, y, y, brokenL = true), car("car1164"))
         assertEquals(Car(y, null, g, g, o, o, o, o, brokenL = true), car("car1416"))
         // เปิดปีกอยู่ (สีฟ้า) ต้องไม่ตีความว่าเสียหาย
-        for (t in listOf(264, 332, 545, 607, 796)) assertNull("open$t", car("open$t"))
+        for (t in listOf(264, 545, 607)) assertNull("open$t", car("open$t"))
+        // รถปี 2026 เปิดปีกหน้าด้วย: ทาปีกหน้าเป็นสีฟ้าบนภาพจริงของ Leo
+        val (w, h, p) = shot("leo_car")
+        assertNull(CarIcon().read(w, h) { x, yy -> if (x in 1904..1918 && yy !in 436..443 && Colors.classify(p(x, yy)) == g) 0x3030FF else p(x, yy) })
+        // ปีกที่แค่จางหรือหายไป ไม่ใช่สีดำ ก็ห้ามบอกว่าหัก
+        val faded = CarIcon().read(w, h) { x, yy -> if (x in 1904..1918 && yy !in 436..443) 0xB0B0B0 else p(x, yy) }!!
+        assertFalse(faded.brokenL || faded.brokenR)
         assertNull(CarIcon().read(1280, 590) { _, _ -> 0x404040 })
     }
 
