@@ -22,6 +22,9 @@ class Prefs(ctx: Context) {
     var radioFx: Boolean
         get() = p.getBoolean("radioFx", true)
         set(v) = p.edit().putBoolean("radioFx", v).apply()
+    var talk: Director.Talk
+        get() = Director.Talk.values().getOrElse(p.getInt("talk", 1)) { Director.Talk.NORMAL }
+        set(v) = p.edit().putInt("talk", v.ordinal).apply()
     var pitch: Float
         get() = p.getFloat("pitch", 0.88f)
         set(v) = p.edit().putFloat("pitch", v).apply()

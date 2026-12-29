@@ -41,7 +41,7 @@ class OverlayService : Service() {
     private val carIcon = CarIcon()
     private var readingAge = false
     private lateinit var radioBox: RadioBox
-    private val queue = ArrayDeque<Radio>()
+    private val director = Director()
     private var talking = false
     private val hideBox = Runnable { radioBox.hide() }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -59,6 +59,7 @@ class OverlayService : Service() {
         super.onCreate()
         prefs = Prefs(this)
         engine = RaceEngine(prefs.driver)
+        director.talk = prefs.talk
         buildHud()
         radioBox = RadioBox(this, wm, prefs.team, prefs.driver, prefs.color)
         voice = EngineerVoice(this, prefs) {
@@ -126,18 +127,16 @@ class OverlayService : Service() {
     }
 
     private fun say(r: Radio) {
-        // เรื่องด่วนแทรกหน้าคิวและทิ้งเรื่องทั่วไปที่ค้างอยู่
-        if (r.urgent) queue.removeAll { !it.urgent }
-        if (queue.size < 3) queue.addLast(r)
+        director.offer(r, SystemClock.elapsedRealtime())
         nextRadio()
     }
 
     private fun nextRadio() {
         if (talking) return
-        val r = queue.removeFirstOrNull() ?: return
+        val r = director.next(SystemClock.elapsedRealtime()) ?: return
         talking = true
         // คำขึ้นต้นแบบคนพูดจริง ใช้กับเรื่องไม่ด่วนเท่านั้น
-        val o = if (r.urgent) 0 else kotlin.random.Random.nextInt(3)
+        val o = if (r.urgent || r.topic != "info") 0 else kotlin.random.Random.nextInt(3)
         val line = Radio(listOf("", "โอเค ", "เอาล่ะ ")[o] + r.th, listOf("", "Okay. ", "Right. ")[o] + r.en, r.urgent)
         val text = if (voice.thai) line.th else "${line.en}\n${r.th}"
         handler.removeCallbacks(hideBox)
@@ -150,6 +149,7 @@ class OverlayService : Service() {
     private fun finishTalking() {
         if (!talking) return
         talking = false
+        director.ended(SystemClock.elapsedRealtime())
         audio.abandonAudioFocusRequest(focus)
         handler.postDelayed(hideBox, 1200)
         nextRadio()
@@ -159,6 +159,7 @@ class OverlayService : Service() {
         if (!scanning) return
         handler.postDelayed({
             scanFrame()
+            nextRadio()
             loopScan()
         }, 1200)
     }
@@ -322,6 +323,7 @@ class OverlayService : Service() {
             text = label; textSize = 10f; minWidth = 0; minimumWidth = 0
             setOnClickListener { onTap(this); refreshUI() }
         }
+        row.addView(btn("ถาม") { say(engine.report()) })
         row.addView(btn("+1") { engine.nextLapManual().forEach { r -> say(r) } })
         row.addView(btn("RST") { engine.reset() })
         row.addView(btn("BAL") { engine.cycleMode(); it.text = engine.mode })

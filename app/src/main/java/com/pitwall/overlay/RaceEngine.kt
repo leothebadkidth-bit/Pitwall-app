@@ -1,7 +1,7 @@
 package com.pitwall.overlay
 
 /** ข้อความวิทยุหนึ่งข้อความ มีทั้งไทยและอังกฤษ */
-data class Radio(val th: String, val en: String, val urgent: Boolean = false)
+data class Radio(val th: String, val en: String, val urgent: Boolean = false, val topic: String = "info")
 
 /** ตรรกะการแข่งทั้งหมด ไม่ผูกกับ Android เพื่อให้ทดสอบได้ */
 class RaceEngine(private val driverTag: String) {
@@ -45,6 +45,8 @@ class RaceEngine(private val driverTag: String) {
     private var orangeSinceLap = 0
     private var finishedMisses = 0
     private var gapDue = false
+    private var gapLap = -9
+    private var posCalled: Int? = null
     private var gapWait = 0
     private var threatened = false
     private var threatSeen = 0
@@ -154,8 +156,8 @@ class RaceEngine(private val driverTag: String) {
         val sector = m.groupValues[1]
         if (yellow != null && (sector.isEmpty() || sector == yellow)) return null
         yellow = sector
-        return if (sector.isEmpty()) Radio("ธงเหลือง ระวังข้างหน้า", "Yellow flag. Take care.", true)
-        else Radio("ธงเหลืองเซกเตอร์ $sector ระวังข้างหน้า", "Yellow flag, sector $sector. Take care.", true)
+        return if (sector.isEmpty()) Radio("ธงเหลือง ระวังข้างหน้า", "Yellow flag. Take care.", topic = "alert")
+        else Radio("ธงเหลืองเซกเตอร์ $sector ระวังข้างหน้า", "Yellow flag, sector $sector. Take care.", topic = "alert")
     }
 
     /** เข้าพิทจริง เรียกซ้ำในรอบเดียวกันไม่มีผล */
@@ -216,7 +218,7 @@ class RaceEngine(private val driverTag: String) {
         if (b >= 1.5) { threatened = false; threatSeen = 0 }
         else if (b < 1.0 && !threatened && ++threatSeen >= 2) {
             threatened = true; threatSeen = 0
-            return Radio("ระวัง คันหลังเข้ามาแล้ว ห่าง ${n(b)} วินาที", "Car behind is closing. ${n(b)}. Watch your mirrors.", true)
+            return Radio("ระวัง คันหลังเข้ามาแล้ว ห่าง ${n(b)} วินาที", "Car behind is closing. ${n(b)}. Watch your mirrors.", topic = "alert")
         }
         return null
     }
@@ -246,16 +248,16 @@ class RaceEngine(private val driverTag: String) {
             val en = if (leftBad && rightBad) "both sides" else if (leftBad) "left side" else "right side"
             out += Radio("ปีกหน้าเสียหาย$th หน้ารถจะไถลมากขึ้น", "Front wing damage, $en. Expect understeer.", true)
         } else if ((c.body ?: Wear.GREEN) > (old?.body ?: Wear.GREEN)) {
-            out += Radio("ตัวรถเริ่มเสียหาย เลี่ยงการปะทะ", "We are carrying some damage. Avoid contact.")
+            out += Radio("ตัวรถเริ่มเสียหาย เลี่ยงการปะทะ", "We are carrying some damage. Avoid contact.", topic = "alert")
         }
         val now = c.worstTyre ?: return out
         val before = old?.worstTyre ?: Wear.GREEN
         if (now == Wear.ORANGE && before != Wear.ORANGE) orangeSinceLap = lap
         val ending = totalLaps > 0 && totalLaps - lap <= 2
         if (now > before) out += when (now) {
-            Wear.YELLOW -> Radio("ยางเริ่มสึกแล้ว ถนอมไว้หน่อย", "Tyres are starting to go. Look after them.")
-            Wear.ORANGE -> if (ending || isQuali) Radio("ยางเป็นสีส้มแล้ว ประคองให้จบ", "Tyres are orange. Bring them to the end.")
-                else Radio("ยางเป็นสีส้มแล้ว หน้าต่างพิทเปิด เตรียมเข้าพิท", "Tyres are orange. Pit window is open.", true)
+            Wear.YELLOW -> Radio("ยางเริ่มสึกแล้ว ถนอมไว้หน่อย", "Tyres are starting to go. Look after them.", topic = "tyre")
+            Wear.ORANGE -> if (ending || isQuali) Radio("ยางเป็นสีส้มแล้ว ประคองให้จบ", "Tyres are orange. Bring them to the end.", topic = "tyre")
+                else Radio("ยางเป็นสีส้มแล้ว หน้าต่างพิทเปิด เตรียมเข้าพิท", "Tyres are orange. Pit window is open.", topic = "tyre")
             else -> if (ending || isQuali) Radio("ยางหมดแล้ว ประคองไว้", "Tyres are gone. Nurse it.", true) else boxNow()
         }
         return out
@@ -306,9 +308,12 @@ class RaceEngine(private val driverTag: String) {
 
     private fun seePos(p: Int): Radio? {
         if (p == posSeen) posSeenCount++ else { posSeen = p; posSeenCount = 1 }
-        val old = pos
-        if (p == old || posSeenCount < 2) return null
-        pos = p
+        if (posSeenCount >= 2) pos = p
+        // อันดับสลับไปมาตอนสู้กัน รอให้นิ่งราว 8 วินาทีก่อนค่อยพูด
+        if (posSeenCount < 7 || p == posCalled) return null
+        val old = posCalled
+        posCalled = p
+        if (tyreAge == 0) return null
         return when {
             old == null -> null
             p == 1 -> Radio("ขึ้นนำแล้ว เราเป็นผู้นำ คุมจังหวะไว้", "You are P1. We lead the race. Manage the pace.")
@@ -327,7 +332,8 @@ class RaceEngine(private val driverTag: String) {
         val diff = next - lap
         lap = next
         tyreAge = tyreAge?.plus(diff)
-        gapDue = true; gapWait = 0
+        // บอกระยะรอบเว้นรอบพอ อยากรู้ตอนไหนกดถามได้
+        if (lap - gapLap >= 2) { gapDue = true; gapWait = 0; gapLap = lap }
         val onScreenData = car != null || compoundKnown
         if (boxQueued && !onScreenData) {
             fitTire(if (tire == "SOFT") "MED" else "HARD")
@@ -349,9 +355,21 @@ class RaceEngine(private val driverTag: String) {
         }
         if (left > 2 && car?.worstTyre == Wear.ORANGE && lap - orangeSinceLap >= 2 && warnLevel < 2) return listOf(boxNow())
         if (left == 5) return listOf(Radio("เหลืออีก 5 รอบ", "Five laps to go."))
-        if (lap % 3 == 0 && pos != null && tyreAge != null)
+        if (lap % 5 == 0 && pos != null && tyreAge != null)
             return listOf(Radio("รอบที่ $lap อันดับ $pos ยางใช้มา $tyreAge รอบ", "Lap $lap. P$pos. Tyres are $tyreAge laps old."))
         return emptyList()
+    }
+
+    /** สรุปสถานการณ์ตอนคนขับกดถาม */
+    fun report(): Radio {
+        fun g(d: Double) = if (d >= 9.95) Math.round(d).coerceAtMost(78).toString() else String.format(java.util.Locale.US, "%.1f", d)
+        val th = mutableListOf<String>(); val en = mutableListOf<String>()
+        pos?.let { th += "อันดับ $it"; en += "P$it." }
+        gapAhead?.let { th += "คันหน้าห่าง ${g(it)} วินาที"; en += "Gap ahead, ${g(it)}." + if (it >= 9.95) " seconds." else "" }
+        gapBehind?.let { th += "คันหลังห่าง ${g(it)} วินาที"; en += "Car behind, ${g(it)}." + if (it >= 9.95) " seconds." else "" }
+        tyreAge?.let { th += "ยางใช้มา $it รอบ"; en += "Tyres are $it laps old." }
+        if (en.isEmpty()) { th += "เช็กวิทยุ วิศวกรพร้อมแล้ว"; en += "Radio check. Your engineer is ready." }
+        return Radio(th.joinToString(" "), en.joinToString(" "), topic = "ask")
     }
 
     fun toggleBox(): Radio? {
@@ -373,7 +391,7 @@ class RaceEngine(private val driverTag: String) {
         finished = false; finishedMisses = 0; driver = null; driverSeen = null; driverSeenCount = 0
         ahead = null; gapAhead = null; tyreAge = null; ageSeen = -1; ageSeenCount = 0
         compoundSeen = null; compoundSeenCount = 0; compoundKnown = false; penalty = 0; penaltySeen = 0
-        inPitBox = false; lastPitLap = -1; orangeSinceLap = 0; behind = null; gapBehind = null; gapDue = false; gapWait = 0; threatened = false; threatSeen = 0
+        inPitBox = false; lastPitLap = -1; orangeSinceLap = 0; behind = null; gapBehind = null; gapDue = false; gapLap = -9; posCalled = null; gapWait = 0; threatened = false; threatSeen = 0
         temp = null; bestTime = null
         fitTire("SOFT")
     }

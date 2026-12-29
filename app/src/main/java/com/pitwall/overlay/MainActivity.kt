@@ -110,6 +110,13 @@ class MainActivity : Activity() {
             text = fxText()
             setOnClickListener { prefs.radioFx = !prefs.radioFx; text = fxText(); preview() }
         }
+        val btnTalk = Button(this).apply {
+            text = "ความช่างพูด: ${prefs.talk.label}"
+            setOnClickListener {
+                prefs.talk = Director.Talk.values().let { it[(prefs.talk.ordinal + 1) % it.size] }
+                text = "ความช่างพูด: ${prefs.talk.label}"
+            }
+        }
         val btnTry = Button(this).apply { text = "▶ ลองฟังเสียง"; setOnClickListener { preview() } }
 
         val btnStart = Button(this).apply {
@@ -151,7 +158,7 @@ class MainActivity : Activity() {
         root.addView(label("ชื่อทีมบนกล่องวิทยุ"))
         root.addView(teamField)
         root.addView(btnColor)
-        listOf(btnLang, btnVoice, btnPitch, btnFx, btnTry).forEach { root.addView(it) }
+        listOf(btnTalk, btnLang, btnVoice, btnPitch, btnFx, btnTry).forEach { root.addView(it) }
         root.addView(btnStart)
         root.addView(btnStop)
         setContentView(android.widget.ScrollView(this).apply { isFillViewport = true; addView(root) })

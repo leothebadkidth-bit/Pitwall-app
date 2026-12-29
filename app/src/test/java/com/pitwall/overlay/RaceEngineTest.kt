@@ -29,7 +29,9 @@ class RaceEngineTest {
     @Test fun positionUsesChosenDriver() {
         val e = RaceEngine("LEO")
         e.see("3 MAI\n4 LEO"); assertEquals(4, e.pos)
-        assertEquals(1, e.see("3 LEO\n4 MAI").size); assertEquals(3, e.pos)
+        e.see("4 LEO", 5)
+        assertEquals(0, e.see("3 LEO\n4 MAI").size); assertEquals(3, e.pos)
+        assertEquals(0, e.see("4 LEO", 3).size); assertEquals(1, e.see("3 LEO", 9).size)
     }
     @Test fun warnsOncePerStageThenPitResets() {
         val e = RaceEngine("MAI")
@@ -151,6 +153,6 @@ class RaceEngineTest {
         e.see("LAP 9/19"); assertEquals(0, e.onBoard(row(null, null)).size)
         assertEquals("Gap ahead, 2.0. Car behind, 3.0.", e.onBoard(row(2.0, 3.0)).single().en)
         assertEquals(0, (1..5).flatMap { e.onBoard(row(2.0, 2.0)) }.size)
-        assertTrue((1..5).flatMap { e.onBoard(row(2.0, 0.7)) }.single().urgent)
+        assertTrue((1..5).flatMap { e.onBoard(row(2.0, 0.7)) }.single().topic == "alert")
     }
 }
