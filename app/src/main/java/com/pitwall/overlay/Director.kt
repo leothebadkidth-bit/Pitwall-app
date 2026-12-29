@@ -38,6 +38,9 @@ class Director(var talk: Talk = Talk.NORMAL) {
         return r
     }
 
+    /** เงียบมานานพอที่จะรายงานเรื่องทั่วไปได้แล้ว */
+    fun wantsInfo(now: Long) = talk != Talk.LOW && waiting == null && now - lastEnd >= talk.quietMs
+
     fun ended(now: Long) { lastEnd = now }
 
     private fun rank(r: Radio) = if (r.topic == "ask") 3 else if (r.urgent) 2 else if (r.topic == "alert" || r.topic == "tyre") 1 else 0

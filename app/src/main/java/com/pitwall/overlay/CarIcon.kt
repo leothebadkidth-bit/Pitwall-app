@@ -5,14 +5,22 @@ enum class Wear(val dot: String) { GREEN("🟢"), YELLOW("🟡"), ORANGE("🟠")
 /** สีของแต่ละชิ้นในไอคอนรถ null = ชิ้นนั้นเป็นสีดำหรือหายไป */
 data class Car(
     val body: Wear?, val wingL: Wear?, val wingR: Wear?, val rearWing: Wear?,
-    val fl: Wear?, val fr: Wear?, val rl: Wear?, val rr: Wear?
+    val fl: Wear?, val fr: Wear?, val rl: Wear?, val rr: Wear?,
+    /** ปีกหน้าเป็นสีดำ แปลว่าหัก */
+    val brokenL: Boolean = false, val brokenR: Boolean = false
 ) {
     val worstTyre: Wear? get() = listOfNotNull(fl, fr, rl, rr).maxOrNull()
-    val wheelMissing get() = fl == null || fr == null || rl == null || rr == null
-    val wingBroken get() = wingL == null || wingR == null || wingL >= Wear.ORANGE || wingR >= Wear.ORANGE
+    val seenTyres get() = listOfNotNull(fl, fr, rl, rr).size
 }
 
 object Colors {
+    /** สีฟ้าเรืองแสงตอนเปิดปีก */
+    fun isBlue(argb: Int): Boolean {
+        val r = argb shr 16 and 255; val g = argb shr 8 and 255; val b = argb and 255
+        return b > 130 && b > r * 1.3 && b > g * 1.25
+    }
+    fun isDark(argb: Int) = maxOf(argb shr 16 and 255, argb shr 8 and 255, argb and 255) < 70
+
     fun classify(argb: Int): Wear? {
         val r = argb shr 16 and 255; val g = argb shr 8 and 255; val b = argb and 255
         val max = maxOf(r, g, b); val min = minOf(r, g, b)
@@ -46,10 +54,14 @@ class CarIcon {
         val s = h / 1080.0
         val gw = MASK[0].length + 2 * REACH; val gh = MASK.size + 2 * REACH
         val grid = arrayOfNulls<Wear>(gw * gh)
+        val raw = IntArray(gw * gh) { 0x808080 }
         for (gy in 0 until gh) for (gx in 0 until gw) {
             val x = (w - (2436 - 1904 - 2 * (gx - REACH)) * s).toInt()
             val y = ((417 + 2 * (gy - REACH)) * s).toInt()
-            if (x in 0 until w && y in 0 until h) grid[gy * gw + gx] = Colors.classify(pixel(x, y))
+            if (x in 0 until w && y in 0 until h) {
+                raw[gy * gw + gx] = pixel(x, y)
+                grid[gy * gw + gx] = Colors.classify(raw[gy * gw + gx])
+            }
         }
         fun score(dx: Int, dy: Int): Double {
             var hit = 0; var miss = 0
@@ -68,6 +80,13 @@ class CarIcon {
         }
         last = at ?: return null
         val (dx, dy) = at
+        fun share(k: Char, test: (Int) -> Boolean): Double {
+            var n = 0; var all = 0
+            for (y in MASK.indices) for (x in MASK[y].indices) if (MASK[y][x] == k) { all++; if (test(raw[(y + dy) * gw + x + dx])) n++ }
+            return n / all.toDouble()
+        }
+        // เปิดปีกอยู่ แสงฟ้ากลบทั้งปีกและล้อข้างๆ อ่านอะไรไม่ได้ ให้ใช้ค่าก่อนหน้าไปก่อน
+        if ("LRX".any { share(it, Colors::isBlue) > 0.25 }) return null
         fun part(k: Char): Wear? {
             val n = IntArray(4); var all = 0
             for (y in MASK.indices) for (x in MASK[y].indices) if (MASK[y][x] == k) {
@@ -76,7 +95,8 @@ class CarIcon {
             val i = n.indices.maxByOrNull { n[it] }!!
             return if (n[i] >= all * 0.45) Wear.values()[i] else null
         }
-        return Car(part('N') ?: return null, part('L'), part('R'), part('X'), part('a'), part('b'), part('c'), part('d'))
+        return Car(part('N') ?: return null, part('L'), part('R'), part('X'), part('a'), part('b'), part('c'), part('d'),
+            share('L', Colors::isDark) > 0.55, share('R', Colors::isDark) > 0.55)
     }
 
     companion object {

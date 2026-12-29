@@ -84,8 +84,10 @@ class RaceEngineTest {
         assertEquals(Car(g, g, g, g, g, g, g, g), car("car157"))
         assertEquals(Car(y, g, g, g, y, y, y, y), car("car283"))
         assertEquals(Car(g, g, g, g, o, o, o, o), car("car787"))
-        assertEquals(Car(y, null, g, g, y, y, y, y), car("car1164"))
-        assertEquals(Car(y, null, g, g, o, o, o, o), car("car1416"))
+        assertEquals(Car(y, null, g, g, y, y, y, y, brokenL = true), car("car1164"))
+        assertEquals(Car(y, null, g, g, o, o, o, o, brokenL = true), car("car1416"))
+        // เปิดปีกอยู่ (สีฟ้า) ต้องไม่ตีความว่าเสียหาย
+        for (t in listOf(264, 332, 545, 607, 796)) assertNull("open$t", car("open$t"))
         assertNull(CarIcon().read(1280, 590) { _, _ -> 0x404040 })
     }
 
@@ -121,19 +123,23 @@ class RaceEngineTest {
         e.see("LAP 2/19"); assertEquals(1, e.car3(all(Wear.YELLOW)).size)
         e.see("LAP 3/19"); e.see("LAP 4/19"); e.see("LAP 5/19"); assertEquals(5, e.tyreAge)
         assertTrue(e.car3(all(Wear.ORANGE)).single().en.contains("Pit window"))
-        assertTrue(e.see("LAP 6/19").none { it.en.startsWith("Box") })
-        e.see("CHOOSE A TYRE TO EXIT", 5)
-        assertEquals(1, e.see("LAP 6/19").size); assertEquals(0, e.tyreAge)
-        assertEquals(0, e.onBoard(BoardRow("NOR", 9, "TSU", null, true, null, Ring("MED", 0, 0, 8))).size)
-        repeat(2) { e.onBoard(BoardRow("NOR", 9, "TSU", null, true, null, Ring("MED", 0, 0, 8))) }
-        assertEquals("MED", e.tire); assertEquals(0, e.car3(all(Wear.GREEN)).size)
-        assertTrue(e.car3(all(Wear.GREEN).copy(wingL = null)).single().en.contains("left side"))
+        assertTrue(e.see("LAP 6/19").single().en.startsWith("Box, box"))
+        // เข้าเลนแล้ว PIT ขึ้น แต่ยังไม่ถึงช่อง ต้องเงียบ
+        val lane = BoardRow("NOR", 9, "TSU", null, true, null, Ring("SOFT", 0, 0, 8))
+        assertEquals(0, (1..6).flatMap { e.onBoard(lane) + e.onCar(all(Wear.ORANGE)) }.size); assertTrue(e.inPitLane)
+        val lifted = Car(Wear.GREEN, Wear.GREEN, Wear.GREEN, Wear.GREEN, null, null, null, null)
+        assertEquals(0, (1..4).flatMap { e.onBoard(lane) + e.onCar(lifted) }.size)
+        assertTrue(e.car3(all(Wear.GREEN)).single().en.startsWith("Tyres are on")); assertEquals(0, e.tyreAge)
+        assertEquals(0, (1..6).flatMap { e.onBoard(lane) + e.onCar(all(Wear.GREEN)) }.size); assertFalse(e.inPitLane)
+        val hurt = all(Wear.GREEN).copy(wingL = null, brokenL = true)
+        assertEquals(0, (1..5).flatMap { e.onCar(hurt) }.size)
+        assertTrue((1..5).flatMap { e.onCar(hurt) }.single().en.contains("left side"))
         e.onScreen("X", 2); e.onScreen("X", 2)
         assertTrue(e.see("RACE\n01 VER ENDED\n02 NOR +0.349").single().en.contains("P2")); assertTrue(e.finished)
     }
     @Test fun staysOutOnOrangeGetsBoxCall() {
         val e = RaceEngine("MAI")
-        e.see("LAP 5/19"); e.car3(all(Wear.ORANGE)); e.see("LAP 6/19")
+        e.see("LAP 6/19"); e.car3(all(Wear.ORANGE))
         assertTrue(e.see("LAP 7/19").single().en.startsWith("Box, box")); assertTrue(e.see("LAP 8/19").none { it.en.startsWith("Box") })
     }
 
@@ -146,13 +152,19 @@ class RaceEngineTest {
         val p1 = Board.read(words(Triple(1, "NOR", "LAP"), Triple(2, "POL", "+0.525")), 590, "NOR", none)!!
         assertNull(p1.gapAhead); assertEquals(0.525, p1.gapBehind!!, 1e-6)
     }
-    @Test fun callsGapsOncePerLapAndWarnsOfThreat() {
+    @Test fun gapUpdateUsesLatestNumbersOncePerLap() {
         val e = RaceEngine("NOR")
         fun row(f: Double?, b: Double?) = BoardRow("NOR", 3, "POL", f, false, null, null, "PIA", b)
-        e.see("LAP 8/19"); assertEquals(0, e.onBoard(row(2.0, 3.0)).size)
-        e.see("LAP 9/19"); assertEquals(0, e.onBoard(row(null, null)).size)
-        assertEquals("Gap ahead, 2.0. Car behind, 3.0.", e.onBoard(row(2.0, 3.0)).single().en)
-        assertEquals(0, (1..5).flatMap { e.onBoard(row(2.0, 2.0)) }.size)
+        e.see("LAP 9/19"); e.onBoard(row(null, null)); assertNull(e.gapUpdate())
+        e.onBoard(row(2.0, 3.0)); assertEquals("Gap ahead, 2.0. Car behind, 3.0.", e.gapUpdate()!!.en); assertNull(e.gapUpdate())
+        e.see("LAP 10/19"); e.onBoard(row(0.4, 12.2))
+        assertEquals("Gap ahead, 0.4. Car behind, 12 seconds. Keep the pressure on.", e.gapUpdate()!!.en)
         assertTrue((1..5).flatMap { e.onBoard(row(2.0, 0.7)) }.single().topic == "alert")
+    }
+    @Test fun boardSurvivesCommonOcrMistakes() {
+        val none = { _: Int, _: Int -> 0 }
+        val w = words(Triple(4, "HAM", "GAP"), Triple(5, "NOR", "+O.856"), Triple(6, "P1A", "+2,864")).map { if (it.text == "05") it.copy(text = "O5") else it }
+        val c = Board.read(w, 590, "NOR", none)!!
+        assertEquals(5, c.pos); assertEquals(0.856, c.gapAhead!!, 1e-6); assertEquals(2.864, c.gapBehind!!, 1e-6)
     }
 }

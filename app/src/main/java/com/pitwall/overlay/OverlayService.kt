@@ -179,11 +179,7 @@ class OverlayService : Service() {
             // สแกนทั้งภาพแบบย่อส่วนที่อ่านชัด ปลอดภัยไม่ติดขอบจอเมื่อหมุนเครื่อง
             val input = InputImage.fromBitmap(full, 0)
             ocr.process(input)
-                .addOnSuccessListener { res ->
-                    readScreen(res, full)
-                    full.recycle()
-                    busy = false
-                }
+                .addOnSuccessListener { res -> readBoard(res, full) }
                 .addOnFailureListener {
                     full.recycle()
                     busy = false
@@ -195,34 +191,51 @@ class OverlayService : Service() {
         }
     }
 
-    /** ตัดข้อความจากหน้าต่างของเราเองออกก่อน ไม่งั้นแอปจะอ่านตัวเลขของตัวเอง */
-    private fun readScreen(res: Text, frame: Bitmap) {
-        if (!scanning) return
+    /** อ่าน leaderboard ซ้ำจากภาพขยาย 2 เท่า เพราะเวลาตัวเล็กบนพื้นเขียวอ่านพลาดง่าย */
+    private fun readBoard(res: Text, frame: Bitmap) {
         val m = DisplayMetrics()
         @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
-        val dx = (frame.width - m.widthPixels) / 2
-        val dy = (frame.height - m.heightPixels) / 2
+        val dx = (frame.width - m.widthPixels) / 2; val dy = (frame.height - m.heightPixels) / 2
+        fun done(board: Text?) {
+            try { readScreen(res, board, frame, m, dx, dy) } finally { frame.recycle(); busy = false }
+        }
+        if (m.widthPixels <= m.heightPixels || dx < 0 || dy < 0) return done(null)
+        val w = (m.heightPixels * 0.62).toInt().coerceAtMost(m.widthPixels); val h = (m.heightPixels * 0.95).toInt()
+        val cut = Bitmap.createBitmap(frame, dx, dy, w, h)
+        val big = Bitmap.createScaledBitmap(cut, w * 2, h * 2, true)
+        ocr.process(InputImage.fromBitmap(big, 0))
+            .addOnSuccessListener { done(it) }
+            .addOnFailureListener { done(null) }
+            .addOnCompleteListener { big.recycle(); if (cut !== frame) cut.recycle() }
+    }
+
+    private fun readScreen(res: Text, board: Text?, frame: Bitmap, m: DisplayMetrics, dx: Int, dy: Int) {
+        if (!scanning) return
+        // ตัดข้อความจากหน้าต่างของเราเองออกก่อน ไม่งั้นแอปจะอ่านตัวเลขของตัวเอง
         val own = listOf(rootView, radioBox.view).filter { it.visibility == View.VISIBLE && it.width > 0 }.map {
             val p = IntArray(2); it.getLocationOnScreen(p)
             Rect(p[0] + dx, p[1] + dy, p[0] + dx + it.width, p[1] + dy + it.height)
         }
-        val lines = res.textBlocks.flatMap { it.lines }.filter { l ->
-            val b = l.boundingBox
-            b == null || own.none { it.contains(b.centerX(), b.centerY()) }
-        }
-        val words = lines.flatMap { it.elements }.mapNotNull { e ->
-            e.boundingBox?.let { Word(e.text.uppercase(Locale.US), it.left, it.top, it.right, it.bottom) }
-        }
+        fun words(t: Text?, zoom: Int, ox: Int, oy: Int, byLine: Boolean): List<Word> = (t?.textBlocks ?: emptyList()).flatMap { it.lines }.flatMap { l ->
+            if (byLine) listOf(l.text to l.boundingBox) else l.elements.map { it.text to it.boundingBox }
+        }.mapNotNull { (s, b) ->
+            b?.let { Word(s.uppercase(Locale.US), it.left / zoom + ox, it.top / zoom + oy, it.right / zoom + ox, it.bottom / zoom + oy) }
+        }.filter { w -> own.none { it.contains((w.left + w.right) / 2, w.cy) } }
+
         val px = IntArray(frame.width * frame.height)
         frame.getPixels(px, 0, frame.width, 0, 0, frame.width, frame.height)
         val pixel = { x: Int, y: Int -> if (x in 0 until frame.width && y in 0 until frame.height) px[y * frame.width + x] else 0 }
-        val row = Board.read(words, m.heightPixels, engine.driver, pixel) ?: Board.read(words, m.heightPixels, prefs.driver, pixel)
-        engine.onScreen(rows(lines), row?.pos ?: rowPosition(lines)).forEach { say(it) }
+        val row = listOf(words(board, 2, dx, dy, false), words(res, 1, 0, 0, false)).firstNotNullOfOrNull { ws ->
+            Board.read(ws, m.heightPixels, engine.driver, pixel) ?: Board.read(ws, m.heightPixels, prefs.driver, pixel)
+        }
+        val text = rows(words(board, 2, dx, dy, true)) + "\n" + rows(words(res, 1, 0, 0, true))
+        engine.onScreen(text, row?.pos).forEach { say(it) }
         engine.onBoard(row).forEach { say(it) }
         row?.ring?.let { readTyreAge(frame, it) }
         if (m.widthPixels > m.heightPixels) {
             engine.onCar(carIcon.read(m.widthPixels, m.heightPixels) { x, y -> pixel(x + dx, y + dy) }).forEach { say(it) }
         }
+        if (director.wantsInfo(SystemClock.elapsedRealtime())) engine.gapUpdate()?.let { say(it) }
         refreshUI()
     }
 
@@ -244,30 +257,18 @@ class OverlayService : Service() {
     }
 
     /** เรียงข้อความที่อยู่แถวเดียวกันบนจอให้ติดกัน เช่น "24" กับ "MAI" */
-    private fun rows(lines: List<Text.Line>): String {
-        val rows = mutableListOf<MutableList<Text.Line>>()
-        lines.filter { it.boundingBox != null }.sortedBy { it.boundingBox!!.centerY() }.forEach { l ->
-            val b = l.boundingBox!!
-            val row = rows.lastOrNull()?.takeIf { kotlin.math.abs(it[0].boundingBox!!.centerY() - b.centerY()) < b.height() / 2 }
+    private fun rows(lines: List<Word>): String {
+        val rows = mutableListOf<MutableList<Word>>()
+        lines.sortedBy { it.cy }.forEach { l ->
+            val row = rows.lastOrNull()?.takeIf { kotlin.math.abs(it[0].cy - l.cy) < (l.bottom - l.top) / 2 }
             if (row != null) row.add(l) else rows.add(mutableListOf(l))
         }
-        return rows.joinToString("\n") { r -> r.sortedBy { it.boundingBox!!.left }.joinToString(" ") { it.text } }.uppercase(Locale.US)
-    }
-
-    /** หาอันดับจากตัวเลขที่ใกล้ที่สุดทางซ้ายของชื่อย่อ ในแถวเดียวกัน */
-    private fun rowPosition(lines: List<Text.Line>): Int? {
-        val els = lines.flatMap { it.elements }.filter { it.boundingBox != null }
-        val tag = els.firstOrNull { it.text.uppercase(Locale.US) == prefs.driver }?.boundingBox ?: return null
-        return els.filter {
-            val b = it.boundingBox!!
-            it.text.toIntOrNull() in 1..24 && b.right <= tag.left + tag.height() / 2 &&
-                tag.left - b.right < tag.width() * 2 && kotlin.math.abs(b.centerY() - tag.centerY()) < tag.height() / 2
-        }.maxByOrNull { it.boundingBox!!.right }?.text?.toIntOrNull()
+        return rows.joinToString("\n") { r -> r.sortedBy { it.left }.joinToString(" ") { it.text } }
     }
 
     private fun refreshUI() {
         val e = engine
-        val lap = if (e.finished) "จบการแข่ง" else if (e.retired) "ออกจากการแข่ง" else if (e.isQuali) "ควอลิฟาย ${e.timeLeft ?: ""}" else if (e.lap == 0) "รอบ --" else if (e.totalLaps > 0) "รอบ ${e.lap}/${e.totalLaps}" else "รอบ ${e.lap}"
+        val lap = if (e.inPitLane) "ในพิท" else if (e.finished) "จบการแข่ง" else if (e.retired) "ออกจากการแข่ง" else if (e.isQuali) "ควอลิฟาย ${e.timeLeft ?: ""}" else if (e.lap == 0) "รอบ --" else if (e.totalLaps > 0) "รอบ ${e.lap}/${e.totalLaps}" else "รอบ ${e.lap}"
         val c = e.car
         fun dot(w: Wear?) = w?.dot ?: "❌"
         val age = e.tyreAge?.let { " $it รอบ" } ?: ""
@@ -277,7 +278,7 @@ class OverlayService : Service() {
         fun gapText(arrow: String, who: String?, g: Double?) = g?.let { "$arrow$who ${String.format(Locale.US, "%.1f", it)} " } ?: ""
         val gaps = gapText("▲", e.ahead, e.gapAhead) + gapText("▼", e.behind, e.gapBehind)
         val gap = if (gaps.isEmpty()) "" else "$gaps| "
-        val wing = if (c?.wingBroken == true) "⚠️ปีกหน้า | " else ""
+        val wing = if (c?.brokenL == true || c?.brokenR == true) "⚠️ปีกหน้า | " else ""
         mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | $tyres"
         mainTxt.setTextColor(if (bad) Color.RED else if (mid) Color.YELLOW else Color.WHITE)
         subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}$wing${gap}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"

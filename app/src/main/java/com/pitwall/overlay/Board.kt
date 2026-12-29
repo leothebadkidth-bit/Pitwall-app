@@ -21,27 +21,34 @@ data class BoardRow(
 object Board {
     private data class Row(val tag: String, val pos: Int, val x: Int, val cy: Int)
 
+    /** แก้ตัวอักษรที่ OCR ชอบอ่านสลับกับตัวเลข */
+    private fun digits(t: String) = t.map { when (it) { 'O', 'Q', 'D' -> '0'; 'I', 'L', '|' -> '1'; 'Z' -> '2'; 'S' -> '5'; 'B' -> '8'; else -> it } }.joinToString("")
+    private fun number(t: String) = if (t.length in 1..2) digits(t).toIntOrNull() else null
+
     fun read(words: List<Word>, h: Int, driver: String?, pixel: (Int, Int) -> Int): BoardRow? {
         val rows = words.mapNotNull { w ->
             val joined = Regex("""^(\d{2})([A-Z]{3})$""").find(w.text)
             if (joined != null) Row(joined.groupValues[2], joined.groupValues[1].toInt(), w.left + (w.right - w.left) * 45 / 100, w.cy)
-            else if (!Regex("""^[A-Z]{3}$""").matches(w.text)) null
+            else if (!Regex("""^[A-Z][A-Z0-9]{2}$""").matches(w.text)) null
             else words.filter { n ->
-                n.right <= w.left + h / 200 && w.left - n.left < h * 0.075 && abs(n.cy - w.cy) < h * 0.012 && n.text.toIntOrNull() != null
-            }.maxByOrNull { it.right }?.let { Row(w.text, it.text.toInt(), w.left, w.cy) }
+                n.right <= w.left + h / 200 && w.left - n.left < h * 0.075 && abs(n.cy - w.cy) < h * 0.012 && number(n.text) != null
+            }.maxByOrNull { it.right }?.let { Row(w.text, number(it.text)!!, w.left, w.cy) }
         }.filter { it.pos in 1..24 }
 
         val me = rows.firstOrNull { driver != null && it.tag == driver }
             ?: (if (driver == null) rows.firstOrNull { isGreen(it, h, pixel) } else null) ?: return null
         fun line(r: Row) = words.filter { abs(it.cy - r.cy) < h * 0.012 && it.left > r.x + h * 0.05 && it.left < r.x + h * 0.30 }
             .sortedBy { it.left }.joinToString(" ") { it.text }
-        fun gap(r: Row) = Regex("""(\d{1,3}\.\d{3})""").find(line(r))?.value?.toDoubleOrNull()
+        fun gap(r: Row): Double? = line(r).split(" ").filter { t -> t.any { it.isDigit() } }.firstNotNullOfOrNull { t ->
+            Regex("""^\D?(\d{1,3})[.,:]?(\d{3})$""").find(digits(t))?.let { "${it.groupValues[1]}.${it.groupValues[2]}".toDouble() }
+        }
 
         val mine = line(me)
-        val front = rows.firstOrNull { it.pos == me.pos - 1 }
-        val back = rows.firstOrNull { it.pos == me.pos + 1 }
+        // แถวติดกันบนจอเชื่อได้กว่าเลขอันดับที่อาจอ่านผิด
+        val front = rows.firstOrNull { me.cy - it.cy in (h * 0.022).toInt()..(h * 0.045).toInt() } ?: rows.firstOrNull { it.pos == me.pos - 1 }
+        val back = rows.firstOrNull { it.cy - me.cy in (h * 0.022).toInt()..(h * 0.045).toInt() } ?: rows.firstOrNull { it.pos == me.pos + 1 }
         val myGap = gap(me)
-        val compact = front != null && line(front).contains("GAP")
+        val compact = front != null && Regex("""\b[GC6]A[PF]\b""").containsMatchIn(line(front))
         // แบบย่อ 3 แถวเวลาของเราคือระยะถึงคันหน้า แบบเต็มเป็นระยะถึงผู้นำ ต้องลบกัน
         val ahead = when {
             front == null || myGap == null -> null
