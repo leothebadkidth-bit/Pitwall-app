@@ -18,6 +18,16 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("thai", false)
         set(v) = p.edit().putBoolean("thai", v).apply()
 
+    /** ปุ่มถามแบบลอย */
+    var askButton: Boolean
+        get() = p.getBoolean("askButton", true)
+        set(v) = p.edit().putBoolean("askButton", v).apply()
+    fun askPos(landscape: Boolean) = if (landscape) p.getFloat("askXL", 0.62f) to p.getFloat("askYL", 0.02f)
+        else p.getFloat("askXP", 0.96f) to p.getFloat("askYP", 0.4f)
+    fun setAskPos(landscape: Boolean, x: Float, y: Float) = (if (landscape) "L" else "P").let {
+        p.edit().putFloat("askX$it", x).putFloat("askY$it", y).apply()
+    }
+
     /** เอฟเฟกต์วิทยุทีม */
     var radioFx: Boolean
         get() = p.getBoolean("radioFx", true)

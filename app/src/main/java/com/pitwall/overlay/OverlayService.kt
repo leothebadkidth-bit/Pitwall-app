@@ -41,6 +41,7 @@ class OverlayService : Service() {
     private val carIcon = CarIcon()
     private var readingAge = false
     private lateinit var radioBox: RadioBox
+    private lateinit var ask: AskButton
     private val director = Director()
     private var talking = false
     private val hideBox = Runnable { radioBox.hide() }
@@ -62,6 +63,8 @@ class OverlayService : Service() {
         director.talk = prefs.talk
         buildHud()
         radioBox = RadioBox(this, wm, prefs.team, prefs.driver, prefs.color)
+        ask = AskButton(this, wm, prefs) { say(engine.report()) }
+        ask.setShown(prefs.askButton)
         voice = EngineerVoice(this, prefs) {
             if (prefs.thai && !it.thai) Toast.makeText(this, "เครื่องนี้ไม่มีเสียงไทย จะใช้เสียงอังกฤษแทน", Toast.LENGTH_LONG).show()
             say(Radio("เช็กวิทยุ วิศวกรพร้อมแล้ว", "Radio check. Your engineer is ready."))
@@ -212,7 +215,7 @@ class OverlayService : Service() {
     private fun readScreen(res: Text, board: Text?, frame: Bitmap, m: DisplayMetrics, dx: Int, dy: Int) {
         if (!scanning) return
         // ตัดข้อความจากหน้าต่างของเราเองออกก่อน ไม่งั้นแอปจะอ่านตัวเลขของตัวเอง
-        val own = listOf(rootView, radioBox.view).filter { it.visibility == View.VISIBLE && it.width > 0 }.map {
+        val own = listOf(rootView, radioBox.view, ask.view).filter { it.isAttachedToWindow && it.visibility == View.VISIBLE && it.width > 0 }.map {
             val p = IntArray(2); it.getLocationOnScreen(p)
             Rect(p[0] + dx, p[1] + dy, p[0] + dx + it.width, p[1] + dy + it.height)
         }
@@ -324,7 +327,8 @@ class OverlayService : Service() {
             text = label; textSize = 10f; minWidth = 0; minimumWidth = 0
             setOnClickListener { onTap(this); refreshUI() }
         }
-        row.addView(btn("ถาม") { say(engine.report()) })
+        fun askLabel() = if (prefs.askButton) "ปุ่มถาม✅" else "ปุ่มถาม"
+        row.addView(btn(askLabel()) { prefs.askButton = !prefs.askButton; ask.setShown(prefs.askButton); it.text = askLabel() })
         row.addView(btn("+1") { engine.nextLapManual().forEach { r -> say(r) } })
         row.addView(btn("RST") { engine.reset() })
         row.addView(btn("BAL") { engine.cycleMode(); it.text = engine.mode })
@@ -345,6 +349,11 @@ class OverlayService : Service() {
         wm.addView(rootView, params)
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::ask.isInitialized) handler.post { ask.place() }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         scanning = false
@@ -355,6 +364,7 @@ class OverlayService : Service() {
         if (::voice.isInitialized) voice.close()
         audio.abandonAudioFocusRequest(focus)
         if (::radioBox.isInitialized) radioBox.remove()
+        if (::ask.isInitialized) ask.setShown(false)
         if (::rootView.isInitialized) wm.removeView(rootView)
     }
 }
