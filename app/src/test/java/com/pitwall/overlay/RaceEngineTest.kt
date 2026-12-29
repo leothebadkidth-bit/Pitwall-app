@@ -134,4 +134,23 @@ class RaceEngineTest {
         e.see("LAP 5/19"); e.car3(all(Wear.ORANGE)); e.see("LAP 6/19")
         assertTrue(e.see("LAP 7/19").single().en.startsWith("Box, box")); assertTrue(e.see("LAP 8/19").none { it.en.startsWith("Box") })
     }
+
+    @Test fun gapsOnCompactAndFullBoards() {
+        val none = { _: Int, _: Int -> 0 }
+        val c = Board.read(words(Triple(4, "HAM", "GAP"), Triple(5, "NOR", "+0.856"), Triple(6, "PIA", "+2.864")), 590, "NOR", none)!!
+        assertEquals(0.856, c.gapAhead!!, 1e-6); assertEquals(2.864, c.gapBehind!!, 1e-6); assertEquals("PIA", c.behind)
+        val f = Board.read(words(Triple(1, "VER", "LAP"), Triple(2, "POL", "+3.316"), Triple(3, "NOR", "+3.497"), Triple(4, "PIA", "+5.000")), 590, "NOR", none)!!
+        assertEquals(0.181, f.gapAhead!!, 1e-6); assertEquals(1.503, f.gapBehind!!, 1e-6)
+        val p1 = Board.read(words(Triple(1, "NOR", "LAP"), Triple(2, "POL", "+0.525")), 590, "NOR", none)!!
+        assertNull(p1.gapAhead); assertEquals(0.525, p1.gapBehind!!, 1e-6)
+    }
+    @Test fun callsGapsOncePerLapAndWarnsOfThreat() {
+        val e = RaceEngine("NOR")
+        fun row(f: Double?, b: Double?) = BoardRow("NOR", 3, "POL", f, false, null, null, "PIA", b)
+        e.see("LAP 8/19"); assertEquals(0, e.onBoard(row(2.0, 3.0)).size)
+        e.see("LAP 9/19"); assertEquals(0, e.onBoard(row(null, null)).size)
+        assertEquals("Gap ahead, 2.0. Car behind, 3.0.", e.onBoard(row(2.0, 3.0)).single().en)
+        assertEquals(0, (1..5).flatMap { e.onBoard(row(2.0, 2.0)) }.size)
+        assertTrue((1..5).flatMap { e.onBoard(row(2.0, 0.7)) }.single().urgent)
+    }
 }

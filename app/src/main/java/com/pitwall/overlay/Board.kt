@@ -13,7 +13,8 @@ data class Ring(val compound: String, val cx: Int, val cy: Int, val radius: Int)
 
 data class BoardRow(
     val driver: String, val pos: Int, val ahead: String?, val gapAhead: Double?,
-    val inPit: Boolean, val penalty: Int?, val ring: Ring?
+    val inPit: Boolean, val penalty: Int?, val ring: Ring?,
+    val behind: String? = null, val gapBehind: Double? = null
 )
 
 /** อ่านแถวของผู้เล่นใน leaderboard แถวของเราคือแถวที่ช่องเวลาเป็นแถบสีเขียว */
@@ -38,17 +39,23 @@ object Board {
 
         val mine = line(me)
         val front = rows.firstOrNull { it.pos == me.pos - 1 }
+        val back = rows.firstOrNull { it.pos == me.pos + 1 }
         val myGap = gap(me)
+        val compact = front != null && line(front).contains("GAP")
         // แบบย่อ 3 แถวเวลาของเราคือระยะถึงคันหน้า แบบเต็มเป็นระยะถึงผู้นำ ต้องลบกัน
         val ahead = when {
             front == null || myGap == null -> null
-            line(front).contains("GAP") || line(front).contains("LAP") -> myGap
+            compact || front.pos == 1 -> myGap
             else -> gap(front)?.let { myGap - it }
+        }?.takeIf { it >= 0 }
+        // แบบย่อ 3 แถว เวลาคันหลังนับจากเราอยู่แล้ว (เทียบจากคลิปจริง) แบบเต็มนับจากผู้นำ
+        val behindGap = back?.let { gap(it) }?.let { b ->
+            if (compact || me.pos == 1) b else myGap?.let { b - it }
         }?.takeIf { it >= 0 }
         return BoardRow(
             me.tag, me.pos, front?.tag, ahead, mine.contains("PIT"),
             Regex("""(?:^|\D)(\d{1,2})S\b""").find(mine)?.groupValues?.get(1)?.toInt(),
-            findRing(me, h, pixel)
+            findRing(me, h, pixel), back?.tag, behindGap
         )
     }
 

@@ -29,6 +29,8 @@ class RaceEngine(private val driverTag: String) {
     var finished = false; private set
     var ahead: String? = null; private set
     var gapAhead: Double? = null; private set
+    var behind: String? = null; private set
+    var gapBehind: Double? = null; private set
     /** จำนวนรอบบนยางชุดนี้ */
     var tyreAge: Int? = null; private set
     private var ageSeen = -1
@@ -42,7 +44,10 @@ class RaceEngine(private val driverTag: String) {
     private var lastPitLap = -1
     private var orangeSinceLap = 0
     private var finishedMisses = 0
-    private var gapCalledLap = -9
+    private var gapDue = false
+    private var gapWait = 0
+    private var threatened = false
+    private var threatSeen = 0
     private var carSeen: Car? = null
     private var carSeenCount = 0
 
@@ -167,6 +172,7 @@ class RaceEngine(private val driverTag: String) {
         if (driver == null && driverSeenCount >= 3) driver = row.driver
         val out = mutableListOf<Radio>()
         ahead = row.ahead; gapAhead = row.gapAhead
+        behind = row.behind; gapBehind = row.gapBehind
         if (row.inPit && lap > 0) pitted()?.let { out += it }
         row.ring?.compound?.let { c ->
             if (c == compoundSeen) compoundSeenCount++ else { compoundSeen = c; compoundSeenCount = 1 }
@@ -182,7 +188,36 @@ class RaceEngine(private val driverTag: String) {
                 out += Radio("เราโดนโทษ $p วินาที ระวังเรื่องกติกา", "We have a $p second penalty. Keep it clean.", true)
             }
         } else penaltySeen = 0
+        if (out.isEmpty() && !row.inPit) gapCall(row)?.let { out += it }
         return out
+    }
+
+    /** บอกระยะคันหน้าและคันหลังทุกรอบ และเตือนทันทีเมื่อคันหลังเข้ามาใกล้ */
+    private fun gapCall(row: BoardRow): Radio? {
+        if (isQuali || isSC || lap == 0) return null
+        fun n(d: Double) = String.format(java.util.Locale.US, "%.1f", d)
+        val f = row.gapAhead; val b = row.gapBehind
+        if (gapDue) {
+            // หลังเข้าเส้นตารางจะว่างอยู่พักหนึ่ง รอให้ครบทั้งสองคันก่อน แล้วค่อยพูดเท่าที่มี
+            val complete = (f != null || row.pos == 1) && b != null
+            if (complete || (++gapWait >= 10 && (f != null || b != null))) {
+                gapDue = false; gapWait = 0
+                threatened = b != null && b < 1.0
+                val th = listOfNotNull(f?.let { "คันหน้าห่าง ${n(it)} วินาที" }, b?.let { "คันหลังห่าง ${n(it)} วินาที" }).joinToString(" ")
+                val en = listOfNotNull(f?.let { "Gap ahead, ${n(it)}." }, b?.let { "Car behind, ${n(it)}." }).joinToString(" ")
+                val tipTh = if (f != null && f < 1.0) " กดดันไว้" else if (threatened) " ระวังหลัง" else ""
+                val tipEn = if (f != null && f < 1.0) " Keep the pressure on." else if (threatened) " Watch your mirrors." else ""
+                return Radio(th + tipTh, en + tipEn)
+            }
+            return null
+        }
+        if (b == null) return null
+        if (b >= 1.5) { threatened = false; threatSeen = 0 }
+        else if (b < 1.0 && !threatened && ++threatSeen >= 2) {
+            threatened = true; threatSeen = 0
+            return Radio("ระวัง คันหลังเข้ามาแล้ว ห่าง ${n(b)} วินาที", "Car behind is closing. ${n(b)}. Watch your mirrors.", true)
+        }
+        return null
     }
 
     /** เลขในวงกลมหน้าชื่อ ต้องอ่านได้ซ้ำและไม่เกินจำนวนรอบที่วิ่ง */
@@ -291,6 +326,7 @@ class RaceEngine(private val driverTag: String) {
         val diff = next - lap
         lap = next
         tyreAge = tyreAge?.plus(diff)
+        gapDue = true; gapWait = 0
         val onScreenData = car != null || compoundKnown
         if (boxQueued && !onScreenData) {
             fitTire(if (tire == "SOFT") "MED" else "HARD")
@@ -312,12 +348,6 @@ class RaceEngine(private val driverTag: String) {
         }
         if (left > 2 && car?.worstTyre == Wear.ORANGE && lap - orangeSinceLap >= 2 && warnLevel < 2) return listOf(boxNow())
         if (left == 5) return listOf(Radio("เหลืออีก 5 รอบ", "Five laps to go."))
-        val g = gapAhead; val a = ahead
-        if (g != null && a != null && g < 1.0 && lap - gapCalledLap >= 2 && !isSC) {
-            gapCalledLap = lap
-            val sec = String.format(java.util.Locale.US, "%.1f", g)
-            return listOf(Radio("คันหน้า ${a.toList().joinToString(" ")} ห่าง $sec วินาที กดดันไว้", "${a.toList().joinToString(" ")} is $sec ahead. Keep the pressure on."))
-        }
         if (lap % 3 == 0 && pos != null && tyreAge != null)
             return listOf(Radio("รอบที่ $lap อันดับ $pos ยางใช้มา $tyreAge รอบ", "Lap $lap, P$pos. Tyres are $tyreAge laps old."))
         return emptyList()
@@ -342,7 +372,7 @@ class RaceEngine(private val driverTag: String) {
         finished = false; finishedMisses = 0; driver = null; driverSeen = null; driverSeenCount = 0
         ahead = null; gapAhead = null; tyreAge = null; ageSeen = -1; ageSeenCount = 0
         compoundSeen = null; compoundSeenCount = 0; compoundKnown = false; penalty = 0; penaltySeen = 0
-        inPitBox = false; lastPitLap = -1; orangeSinceLap = 0; gapCalledLap = -9
+        inPitBox = false; lastPitLap = -1; orangeSinceLap = 0; behind = null; gapBehind = null; gapDue = false; gapWait = 0; threatened = false; threatSeen = 0
         temp = null; bestTime = null
         fitTire("SOFT")
     }

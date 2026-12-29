@@ -273,7 +273,9 @@ class OverlayService : Service() {
         val tyres = if (c != null) "${e.tire}$age หน้า ${dot(c.fl)}${dot(c.fr)} หลัง ${dot(c.rl)}${dot(c.rr)}" else "${e.tire}$age ≈${e.wear}%"
         val bad = c?.worstTyre?.let { it >= Wear.ORANGE } ?: (e.wear <= 25)
         val mid = c?.worstTyre?.let { it == Wear.YELLOW } ?: (e.wear <= 50)
-        val gap = e.gapAhead?.let { g -> "${e.ahead} +${String.format(Locale.US, "%.1f", g)} | " } ?: ""
+        fun gapText(arrow: String, who: String?, g: Double?) = g?.let { "$arrow$who ${String.format(Locale.US, "%.1f", it)} " } ?: ""
+        val gaps = gapText("▲", e.ahead, e.gapAhead) + gapText("▼", e.behind, e.gapBehind)
+        val gap = if (gaps.isEmpty()) "" else "$gaps| "
         val wing = if (c?.wingBroken == true) "⚠️ปีกหน้า | " else ""
         mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | $tyres"
         mainTxt.setTextColor(if (bad) Color.RED else if (mid) Color.YELLOW else Color.WHITE)
