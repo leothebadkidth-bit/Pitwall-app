@@ -76,9 +76,10 @@ class EngineerVoice(private val ctx: Context, private val prefs: Prefs, private 
         val id = ++job
         done = onDone
         main.postDelayed(timeout, 30000)
-        if (prefs.clipVoice() != null) {
+        // นักขับใช้คลิปของตัวเองเสมอ แม้วิศวกรจะตั้งเป็นเสียงของเครื่อง
+        val driver = r.speaker == DRIVER && !prefs.thai
+        if (prefs.clipVoice() != null || driver) {
             val old = prefs.clipVoice() == Prefs.ARCHIE; val fx = prefs.radioFx
-            val driver = r.speaker == DRIVER
             thread {
                 val f = file(id)
                 val ok = try {
