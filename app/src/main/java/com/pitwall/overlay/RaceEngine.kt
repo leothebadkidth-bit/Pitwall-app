@@ -650,6 +650,11 @@ class RaceEngine(private val driverTag: String) {
             return listOf(Radio("ยางน่าจะเหลือราว $wear เปอร์เซ็นต์ เตรียมเข้าพิทเร็วๆ นี้", "Tyres are dropping off. Box window is opening."))
         }
         planCall()?.let { return listOf(it) }
+        // เรียกเข้าพิทไปแล้วแต่ยังไม่เข้า เตือนซ้ำอีกครั้งเดียวในรอบถัดไป
+        if (warnLevel == 2 && left > 2 && plan != Plan.B && (tyre.value ?: Wear.GREEN) >= Wear.ORANGE) {
+            val again = boxNow(); warnLevel = 3
+            return listOf(again)
+        }
         val boxAt = if (plan == Plan.B) Wear.RED else Wear.ORANGE
         if (left > 2 && (tyre.value ?: Wear.GREEN) >= boxAt && lap - orangeSinceLap >= 1 && warnLevel < 2) return listOf(boxNow())
         if (left == 3) return listOf(Radio("เหลืออีก 3 รอบ ขับให้สะอาด", "Three laps to go. Keep it clean."))
