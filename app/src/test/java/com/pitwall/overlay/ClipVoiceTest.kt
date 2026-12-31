@@ -6,6 +6,7 @@ import java.io.File
 
 class ClipVoiceTest {
     private val v = File("src/main/assets").let { ClipVoice(it.resolve("miles.txt").inputStream(), it.resolve("miles.ulaw").inputStream()) }
+    private val d = File("src/main/assets").let { ClipVoice(it.resolve("driver.txt").inputStream(), it.resolve("driver.ulaw").inputStream()) }
 
     @Test fun picksNumbersCorrectly() {
         assertEquals(listOf("gap ahead, 0.4", "car behind", "12", "seconds", "watch your mirrors"),
@@ -24,13 +25,16 @@ class ClipVoiceTest {
         val fill = listOf("p" to 3, "pos" to 4, "lap" to 7, "n" to 9, "it" to 16, "t" to 94, "tyreAge" to 5, "sector" to 2, "mark" to 5)
         val missing = mutableListOf<String>(); var count = 0
         for (f in listOf("RaceEngine.kt", "OverlayService.kt", "MainActivity.kt")) {
-            Regex("\"[^\"\\n]*[฀-๿][^\"\\n]*\",\\s*\"([A-Z][^\"\\n]*)\"").findAll(src.resolve(f).readText()).forEach { m ->
+            val code = src.resolve(f).readText()
+            Regex("\"[^\"\\n]*[฀-๿][^\"\\n]*\",\\s*\"([A-Z][^\"\\n]*)\"").findAll(code).forEach { m ->
+                // บทคนขับอัดอยู่คนละชุด ต้องเทียบกับ driver.txt
+                val driver = code.substring(maxOf(0, m.range.first - 6), m.range.first).endsWith("drv(")
                 var t = m.groupValues[1]
                 if (t.contains("mark minute") || t.contains("t.en")) return@forEach
                 t = t.replace("\${name.second}", "front left").replace("\$upEn", " We made up 4 places today.").replace("\$en", "left side").replace("\${sec(c)}", "0.7")
                 fill.forEach { (k, x) -> t = t.replace(Regex("\\$" + k + "\\b"), "$x") }
                 count++
-                if (v.plan(t) == null) missing += t
+                if ((if (driver) d else v).plan(t) == null) missing += t
             }
         }
         listOf("Less than 5 minutes remaining.", "Less than 1 minute remaining.", "Qualifying. Session time remaining, 16 minutes. Warm the tyres and find a gap.",

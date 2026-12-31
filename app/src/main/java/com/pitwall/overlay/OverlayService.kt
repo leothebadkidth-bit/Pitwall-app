@@ -42,6 +42,10 @@ class OverlayService : Service() {
     private var readingAge = false
     private lateinit var radioBox: RadioBox
     private lateinit var ask: AskButton
+    private lateinit var talk: AskButton
+    private var decisionView: LinearLayout? = null
+    private var decisionShown = false
+    private var decisionAfter = false
     private val director = Director()
     private var talking = false
     private val hideBox = Runnable { radioBox.hide() }
@@ -63,8 +67,10 @@ class OverlayService : Service() {
         director.talk = prefs.talk
         buildHud()
         radioBox = RadioBox(this, wm, prefs.team, prefs.driver, prefs.color)
-        ask = AskButton(this, wm, prefs, { answer() }, { say(engine.planReport()) })
+        ask = AskButton(this, wm, prefs, onAsk = { answer() }, onHold = { say(engine.planReport()) })
         ask.setShown(prefs.askButton)
+        talk = AskButton(this, wm, prefs, slot = 1, label = "คุย", onAsk = { say(engine.talk()) }, onHold = {})
+        talk.setShown(prefs.askButton)
         voice = EngineerVoice(this, prefs) {
             if (prefs.thai && !it.thai) Toast.makeText(this, "เครื่องนี้ไม่มีเสียงไทย จะใช้เสียงอังกฤษแทน", Toast.LENGTH_LONG).show()
             say(Radio("เช็กวิทยุ วิศวกรพร้อมแล้ว", "Radio check. Your engineer is ready."))
@@ -156,11 +162,12 @@ class OverlayService : Service() {
     private fun speakNow(r: Radio) {
         talking = true
         // คำขึ้นต้นแบบคนพูดจริง ใช้กับเรื่องไม่ด่วนเท่านั้น
-        val o = if (r.urgent || r.topic != "info") 0 else kotlin.random.Random.nextInt(3)
+        val o = if (r.urgent || r.topic != "info" || r.speaker == DRIVER) 0 else kotlin.random.Random.nextInt(3)
         val line = Radio(listOf("", "โอเค ", "เอาล่ะ ")[o] + r.th, listOf("", "Okay. ", "Right. ")[o] + r.en, r.urgent)
         val text = if (voice.thai) line.th else "${line.en}\n${r.th}"
         handler.removeCallbacks(hideBox)
-        radioBox.show(text, r.speaker)
+        radioBox.show(text, if (r.speaker == DRIVER) prefs.driver else r.speaker)
+        if (r.decision) decisionAfter = true
         radioTxt.text = "📻 ${r.th}"
         audio.requestAudioFocus(focus)
         voice.speak(line) { finishTalking() }
@@ -175,10 +182,47 @@ class OverlayService : Service() {
             return
         }
         talking = false
+        if (decisionAfter) { decisionAfter = false; showDecision() }
         director.ended(SystemClock.elapsedRealtime())
         audio.abandonAudioFocusRequest(focus)
         handler.postDelayed(hideBox, 1200)
         nextRadio()
+    }
+
+    /** ทีมขอให้ตัดสินใจ: ปุ่มตกลงกับปฏิเสธ ซ่อนเองหลัง 12 วินาที */
+    private fun showDecision() {
+        if (decisionShown) return
+        val d = resources.displayMetrics.density
+        fun button(text: String, color: Int, accept: Boolean) = TextView(this).apply {
+            this.text = text; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); textSize = 15f
+            gravity = Gravity.CENTER; setPadding((22 * d).toInt(), (12 * d).toInt(), (22 * d).toInt(), (12 * d).toInt())
+            background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(color) }
+            setOnClickListener { hideDecision(); say(engine.decide(accept)) }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding((10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (8 * d).toInt())
+            background = GradientDrawable().apply { cornerRadius = 20 * d; setColor(Color.parseColor("#E60D0E12")) }
+            addView(button("ตกลง", Color.parseColor("#229971"), true))
+            addView(button("ปฏิเสธ", Color.parseColor("#E10600"), false).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = (12 * d).toInt() }
+            })
+        }
+        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = (90 * d).toInt() }
+        decisionView = row
+        wm.addView(row, lp)
+        decisionShown = true
+        handler.postDelayed({ hideDecision() }, 12_000)
+    }
+
+    private fun hideDecision() {
+        val v = decisionView ?: return
+        if (decisionShown) runCatching { wm.removeView(v) }
+        decisionShown = false
+        decisionView = null
     }
 
     private fun loopScan() {
@@ -238,7 +282,7 @@ class OverlayService : Service() {
     private fun readScreen(res: Text, board: Text?, frame: Bitmap, m: DisplayMetrics, dx: Int, dy: Int) {
         if (!scanning) return
         // ตัดข้อความจากหน้าต่างของเราเองออกก่อน ไม่งั้นแอปจะอ่านตัวเลขของตัวเอง
-        val own = listOf(rootView, radioBox.view, ask.view).filter { it.isAttachedToWindow && it.visibility == View.VISIBLE && it.width > 0 }.map {
+        val own = listOf(rootView, radioBox.view, ask.view, talk.view).filter { it.isAttachedToWindow && it.visibility == View.VISIBLE && it.width > 0 }.map {
             val p = IntArray(2); it.getLocationOnScreen(p)
             Rect(p[0] + dx, p[1] + dy, p[0] + dx + it.width, p[1] + dy + it.height)
         }
@@ -353,7 +397,7 @@ class OverlayService : Service() {
             setOnClickListener { onTap(this); refreshUI() }
         }
         fun askLabel() = if (prefs.askButton) "ปุ่มถาม✅" else "ปุ่มถาม"
-        row.addView(btn(askLabel()) { prefs.askButton = !prefs.askButton; ask.setShown(prefs.askButton); it.text = askLabel() })
+        row.addView(btn(askLabel()) { prefs.askButton = !prefs.askButton; ask.setShown(prefs.askButton); talk.setShown(prefs.askButton); it.text = askLabel() })
         row.addView(btn("+1") { engine.nextLapManual().forEach { r -> say(r) } })
         row.addView(btn("RST") { engine.reset() })
         row.addView(btn("BAL") { engine.cycleMode(); it.text = engine.mode })
@@ -377,7 +421,7 @@ class OverlayService : Service() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (::ask.isInitialized) handler.post { ask.place() }
+        if (::ask.isInitialized) handler.post { ask.place(); talk.place() }
     }
 
     override fun onDestroy() {
@@ -391,6 +435,8 @@ class OverlayService : Service() {
         audio.abandonAudioFocusRequest(focus)
         if (::radioBox.isInitialized) radioBox.remove()
         if (::ask.isInitialized) ask.setShown(false)
+        if (::talk.isInitialized) talk.setShown(false)
+        hideDecision()
         if (::rootView.isInitialized) wm.removeView(rootView)
     }
 }

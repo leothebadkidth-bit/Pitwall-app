@@ -5,7 +5,9 @@ data class Radio(val th: String, val en: String, val urgent: Boolean = false, va
     /** ใครพูด null = วิศวกร */
     val speaker: String? = null,
     /** บทที่พูดต่อทันที */
-    val then: List<Radio> = emptyList())
+    val then: List<Radio> = emptyList(),
+    /** ทีมขอให้ตัดสินใจ ขึ้นปุ่มตกลง/ปฏิเสธหลังพูดจบ */
+    val decision: Boolean = false)
 
 /** ยอมรับค่าใหม่เมื่อเห็นซ้ำติดกันครบจำนวน */
 class Steady<T>(private val need: Int, start: T) {
@@ -25,6 +27,28 @@ class Steady<T>(private val need: Int, start: T) {
 enum class Plan { A, B, C }
 
 const val BOSS = "TEAM PRINCIPAL"
+
+/** คนขับ ใช้ตอนคำพูดเป็นของนักขับ เสียงและชื่อจะเปลี่ยนตามนั้น */
+const val DRIVER = "DRIVER"
+
+/** บทคนขับ มีไทยกับอังกฤษ อังกฤษต้องตรงกับไฟล์ driver.txt ทุกตัวอักษร */
+fun drv(th: String, en: String, urgent: Boolean = false) = Radio(th, en, urgent, topic = "info", speaker = DRIVER)
+
+/** คำบ่น คำด่าเบาๆ และเรื่องอาการรถ ที่คนขับพูดเล่นกับทีมได้ตอนผู้เล่นกดคุย */
+val DRIVER_BANTER = listOf(
+    drv("บอส ไม่ต้องบอกผมก็รู้ ผมรู้ว่าอะไรเสี่ยง", "Boss, you don't have to tell me. I know what's at stake."),
+    drv("บอกเขาให้หยุดตะโกนหน่อย ผมทำเต็มที่แล้ว", "Tell him to stop shouting, I'm doing my best!"),
+    drv("บอส ขอรถที่ไม่สั่นได้ไหม", "Boss, just give me a car that doesn't wobble, please."),
+    drv("พวกคุณดูการแข่งอยู่หรือเปล่า หรือกำลังคุยโทรศัพท์อีกแล้ว", "Are you actually watching the race, or on the phone again?"),
+    drv("ได้ เอาแต้มก็ได้ อย่าหวังว่าผมจะยิ้ม", "Fine. I'll take the points. Don't expect a smile."),
+    drv("ผมไม่มีแรงเกาะถนนเลย ยางนี่ใหม่จริงเหรอ", "I have no grip at all. Are these tyres even new?"),
+    drv("เบรกนิ่มมาก มีอะไรผิดปกติที่แป้นเบรก", "Brakes feel soft. Something is wrong with the pedal."),
+    drv("กำลังเครื่องตก เสียเปรียบบนทางตรง", "The engine is down on power, I'm losing it on the straight."),
+    drv("บ้าเอ้ย ทำไมปล่อยให้เขาแซงแบบนั้น", "Damn it, why did they let him past like that?"),
+    drv("ท่านั้นมันอะไรกัน เกือบชนผมแล้ว", "What the hell was that move? He nearly had me!"),
+    drv("ธงน้ำเงิน? ผมไม่หลบให้ใครทั้งนั้น", "Blue flags? I'm not moving over for anybody."),
+    drv("เหนื่อยมาก แขนแทบไม่มีแรงแล้ว", "That was hard. My arms are burning out there."),
+)
 
 /** ตรรกะการแข่งทั้งหมด ไม่ผูกกับ Android เพื่อให้ทดสอบได้ */
 class RaceEngine(private val driverTag: String) {
@@ -132,6 +156,23 @@ class RaceEngine(private val driverTag: String) {
     }
 
     /** คนขับสั่งเปลี่ยนแผนเอง แผนนี้จะอยู่จนกว่าจะเข้าพิท */
+    /** ทีมขอให้เปลี่ยนแผนเป็นอันเดอร์คัต ยังไม่เปลี่ยนจนกว่าคนขับจะตกลง */
+    private var pendingPlan: Plan? = null
+    private var declined = false
+
+    /** ผู้เล่นกดตกลงหรือปฏิเสธแทนคนขับ */
+    fun decide(accept: Boolean): Radio {
+        val p = pendingPlan ?: return drv("รับทราบ", "Copy.")
+        pendingPlan = null
+        if (!accept) { declined = true; return drv("ไม่เอา ผมไม่เสี่ยงแบบนั้น", "Negative, I'm not risking that.", true) }
+        plan = p; manualPlan = false; toTheEnd = false; targetLap = null
+        undercutLap = lap + 1; warnLevel = 0
+        return drv("รับทราบ อันเดอร์คัตมา", "Copy, undercut on.", true)
+    }
+
+    /** คนขับพูดเล่นหรือบ่นหนึ่งประโยค */
+    fun talk(): Radio = DRIVER_BANTER.random().copy(topic = "ask")
+
     fun switchPlan(): Radio {
         val next = when (plan ?: Plan.A) { Plan.A -> Plan.B; Plan.B -> Plan.C; Plan.C -> Plan.A }
         plan = next; manualPlan = true; toTheEnd = false; warnLevel = 0
@@ -156,13 +197,15 @@ class RaceEngine(private val driverTag: String) {
         }
         val stop = targetLap ?: return null
         if (plan != Plan.A || t != Wear.YELLOW) return null
-        if (!manualPlan && stop - lap in 1..2 && stuckLaps >= 2 && lapsLeft() > 4) {
-            plan = Plan.C; targetLap = null; undercutLap = lap + 1
-            return planLine()!!.copy(urgent = true)
+        if (!manualPlan && !declined && pendingPlan == null && stop - lap in 1..2 && stuckLaps >= 2 && lapsLeft() > 4) {
+            pendingPlan = Plan.C
+            return Radio("ทีมขอให้เปลี่ยนเป็นแผน C อันเดอร์คัต ตกลงไหม", "Team orders plan C, the undercut. Accept?", true, topic = "ask", decision = true)
         }
         return when (stop - lap) {
-            2 -> Radio("เราต้องการระยะห่าง ขอสองรอบเร็วๆ", "We need a gap. Give me two quick laps.", topic = "tyre")
-            1 -> Radio("ดันเลย ดันเลย ทุกเสี้ยววินาทีมีค่า", "Push now, push now. Every tenth counts.", topic = "tyre")
+            2 -> Radio("เราต้องการระยะห่าง ขอสองรอบเร็วๆ", "We need a gap. Give me two quick laps.", topic = "tyre",
+                then = listOf(drv("ยางเริ่มหมดแล้ว ผมดึงไม่ไหวแล้ว", "The tyres feel tired, the grip is fading lap by lap.")))
+            1 -> Radio("ดันเลย ดันเลย ทุกเสี้ยววินาทีมีค่า", "Push now, push now. Every tenth counts.", topic = "tyre",
+                then = listOf(drv("ผมกำลังดันเต็มที่แล้ว ให้ผมเห็นช่องหน่อย", "Right, I'm pushing now. Let's see what this car has got.")))
             else -> null
         }
     }
@@ -450,6 +493,7 @@ class RaceEngine(private val driverTag: String) {
         return pick(
             Radio("บ็อกซ์ บ็อกซ์ ยางหมดแล้ว เข้าพิทรอบนี้", "Box, box. Tyres are finished. Box this lap.", true),
             Radio("โอเค เราจะเข้าพิท บ็อกซ์ บ็อกซ์", "Okay, we are boxing. Box, box.", true))
+            .copy(then = listOf(drv("รับทราบ เข้าพิทแล้ว", "Understood. Box, box, I'm coming in.", true)))
     }
 
     /** สีไอคอนอุณหภูมิยาง เย็นแวบเดียวในโค้งช้าเป็นเรื่องปกติ ต้องค้างก่อนจึงเตือน */

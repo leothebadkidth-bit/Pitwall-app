@@ -28,6 +28,8 @@ class EngineerVoice(private val ctx: Context, private val prefs: Prefs, private 
     private fun pack(name: String) = try { ClipVoice(ctx.assets.open("$name.txt"), ctx.assets.open("$name.ulaw")) } catch (e: Exception) { null }
     private val miles by lazy { pack(Prefs.MILES) }
     private val archie by lazy { pack(Prefs.ARCHIE) }
+    /** เสียงคนขับ อัดทีละประโยคทั้งประโยค */
+    private val driverBank by lazy { pack("driver") }
 
     var thai = prefs.thai; private set
 
@@ -76,10 +78,12 @@ class EngineerVoice(private val ctx: Context, private val prefs: Prefs, private 
         main.postDelayed(timeout, 30000)
         if (prefs.clipVoice() != null) {
             val old = prefs.clipVoice() == Prefs.ARCHIE; val fx = prefs.radioFx
+            val driver = r.speaker == DRIVER
             thread {
                 val f = file(id)
                 val ok = try {
-                    ((if (old) archie?.speak(r.en) else null) ?: miles?.speak(r.en))?.let { f.writeBytes(RadioFx.writeWav(if (fx) RadioFx.apply(it) else it)) } != null
+                    val pcm = if (driver) driverBank?.speak(r.en) else ((if (old) archie?.speak(r.en) else null) ?: miles?.speak(r.en))
+                    pcm?.let { f.writeBytes(RadioFx.writeWav(if (fx) RadioFx.apply(it) else it)) } != null
                 } catch (e: Exception) { false }
                 main.post { if (id == job && !closed) { if (ok) play(f, id) else deviceSpeak(r, id) } }
             }

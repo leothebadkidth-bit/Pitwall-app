@@ -426,3 +426,4 @@
 7900890	12019	No more stops needed.
 7912909	37422	We are defending now. Keep the battery for the corner exits.
 7950331	26867	Safety car, safety car. Slow down.
+7977198	42480	Team orders plan C, the undercut. Accept?

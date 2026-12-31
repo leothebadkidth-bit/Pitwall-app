@@ -9,7 +9,8 @@ import android.widget.TextView
 import kotlin.math.abs
 
 /** ปุ่มกลมเล็กลอยบนเกม แตะเพื่อถามวิศวกร กดค้างเพื่อถามแผน ลากเพื่อย้าย จำตำแหน่งไว้ให้ */
-class AskButton(private val ctx: Context, private val wm: WindowManager, private val prefs: Prefs, onAsk: () -> Unit, onHold: () -> Unit) {
+class AskButton(private val ctx: Context, private val wm: WindowManager, private val prefs: Prefs, private val slot: Int = 0,
+    private val label: String = "ถาม", onAsk: () -> Unit, onHold: () -> Unit) {
     private val d = ctx.resources.displayMetrics.density
     private val size = (46 * d).toInt()
     private val params = WindowManager.LayoutParams(
@@ -20,9 +21,9 @@ class AskButton(private val ctx: Context, private val wm: WindowManager, private
     private var shown = false
 
     val view = TextView(ctx).apply {
-        text = "ถาม"; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
+        text = label; textSize = 12f; setTypeface(null, Typeface.BOLD); setTextColor(Color.WHITE)
         gravity = Gravity.CENTER; includeFontPadding = false; alpha = IDLE
-        contentDescription = "ถามวิศวกร"
+        contentDescription = label
         background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL; setColor(Color.parseColor("#0D0E12")); setStroke((2 * d).toInt(), prefs.color)
         }
@@ -61,13 +62,13 @@ class AskButton(private val ctx: Context, private val wm: WindowManager, private
     /** เก็บเป็นสัดส่วนของจอ แยกแนวตั้งกับแนวนอน */
     private fun save() {
         val m = screen()
-        prefs.setAskPos(m.widthPixels > m.heightPixels, params.x / (m.widthPixels - size).toFloat(), params.y / (m.heightPixels - size).toFloat())
+        prefs.setAskPos(m.widthPixels > m.heightPixels, params.x / (m.widthPixels - size).toFloat(), params.y / (m.heightPixels - size).toFloat(), slot)
     }
 
     /** เรียกเมื่อหมุนจอด้วย ปุ่มจะได้ไม่หลุดขอบ */
     fun place() {
         val m = screen()
-        val (fx, fy) = prefs.askPos(m.widthPixels > m.heightPixels)
+        val (fx, fy) = prefs.askPos(m.widthPixels > m.heightPixels, slot)
         moveTo((fx * (m.widthPixels - size)).toInt(), (fy * (m.heightPixels - size)).toInt())
         if (shown) wm.updateViewLayout(view, params)
     }

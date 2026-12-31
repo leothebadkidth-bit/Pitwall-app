@@ -238,8 +238,21 @@ class RaceEngineTest {
     @Test fun undercutWhenStuckBehindSomeone() {
         val e = RaceEngine("NOR"); (1..3).forEach { e.see("LAP $it/19") }; repeat(2) { e.onTyreAge(3) }; e.car3(all(Wear.YELLOW))
         e.onBoard(BoardRow("NOR", 5, "POL", 0.8, false, null, null))
-        e.see("LAP 4/19"); val c = e.see("LAP 5/19").single(); assertTrue(c.en.startsWith("Plan C")); speakable(c)
+        e.see("LAP 4/19"); val c = e.see("LAP 5/19").single(); assertTrue(c.decision); assertTrue(c.en.startsWith("Team orders plan C")); speakable(c)
+        assertEquals("Copy, undercut on.", e.decide(true).en)
         assertTrue(e.see("LAP 6/19").single().en.startsWith("Undercut is on"))
+    }
+    @Test fun declinedUndercutIsNotAskedAgain() {
+        val e = RaceEngine("NOR"); (1..3).forEach { e.see("LAP $it/19") }; repeat(2) { e.onTyreAge(3) }; e.car3(all(Wear.YELLOW))
+        e.onBoard(BoardRow("NOR", 5, "POL", 0.8, false, null, null))
+        e.see("LAP 4/19"); assertTrue(e.see("LAP 5/19").single().decision)
+        val no = e.decide(false); assertEquals("Negative, I'm not risking that.", no.en); assertEquals(DRIVER, no.speaker)
+        assertTrue(e.see("LAP 6/19").none { it.decision })
+    }
+    @Test fun driverBanterIsSpokenByTheDriver() {
+        val e = RaceEngine("NOR")
+        repeat(20) { val r = e.talk(); assertEquals(DRIVER, r.speaker); assertTrue(r.en.isNotBlank()) }
+        assertTrue(DRIVER_BANTER.all { it.speaker == DRIVER })
     }
     @Test fun goesToTheEndWhenRaceIsShort() {
         val e = RaceEngine("NOR"); (10..15).forEach { e.see("LAP $it/19") }; repeat(2) { e.onTyreAge(4) }

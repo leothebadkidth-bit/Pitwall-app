@@ -22,11 +22,17 @@ class Prefs(ctx: Context) {
     var askButton: Boolean
         get() = p.getBoolean("askButton", true)
         set(v) = p.edit().putBoolean("askButton", v).apply()
-    fun askPos(landscape: Boolean) = if (landscape) p.getFloat("askXL", 0.62f) to p.getFloat("askYL", 0.02f)
-        else p.getFloat("askXP", 0.96f) to p.getFloat("askYP", 0.4f)
-    fun setAskPos(landscape: Boolean, x: Float, y: Float) = (if (landscape) "L" else "P").let {
-        p.edit().putFloat("askX$it", x).putFloat("askY$it", y).apply()
+    /** ตำแหน่งปุ่มลอย slot 0 = ถาม, slot 1 = คุย */
+    fun askPos(landscape: Boolean, slot: Int = 0): Pair<Float, Float> {
+        val k = key(landscape, slot)
+        return if (landscape) p.getFloat("askX$k", 0.62f + 0.1f * slot) to p.getFloat("askY$k", 0.02f)
+            else p.getFloat("askX$k", 0.96f) to p.getFloat("askY$k", 0.4f + 0.1f * slot)
     }
+    fun setAskPos(landscape: Boolean, x: Float, y: Float, slot: Int = 0) {
+        val k = key(landscape, slot)
+        p.edit().putFloat("askX$k", x).putFloat("askY$k", y).apply()
+    }
+    private fun key(landscape: Boolean, slot: Int) = (if (landscape) "L" else "P") + (if (slot == 0) "" else "$slot")
 
     /** เอฟเฟกต์วิทยุทีม */
     var radioFx: Boolean
