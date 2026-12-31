@@ -163,7 +163,7 @@ class OverlayService : Service() {
         talking = true
         // คำขึ้นต้นแบบคนพูดจริง ใช้กับเรื่องไม่ด่วนเท่านั้น
         val o = if (r.urgent || r.topic != "info" || r.speaker == DRIVER) 0 else kotlin.random.Random.nextInt(3)
-        val line = Radio(listOf("", "โอเค ", "เอาล่ะ ")[o] + r.th, listOf("", "Okay. ", "Right. ")[o] + r.en, r.urgent)
+        val line = Radio(listOf("", "โอเค ", "เอาล่ะ ")[o] + r.th, listOf("", "Okay. ", "Right. ")[o] + r.en, r.urgent, speaker = r.speaker)
         val text = if (voice.thai) line.th else "${line.en}\n${r.th}"
         handler.removeCallbacks(hideBox)
         radioBox.show(text, if (r.speaker == DRIVER) prefs.driver else r.speaker)
