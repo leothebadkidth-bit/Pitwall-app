@@ -224,4 +224,44 @@ class RaceEngineTest {
         assertEquals(0, (1..19).flatMap { e.onScreen("01 VER ENDED", 9) }.size)
         assertEquals(1, (1..5).flatMap { e.onScreen("01 VER ENDED", 8) }.size)
     }
+
+    private fun speakable(r: Radio) { (listOf(r) + r.then).forEach { assertNotNull(it.en, clips.plan(it.en)) } }
+    @Test fun planAThenBoxOnTarget() {
+        val e = RaceEngine("NOR"); (1..3).forEach { e.see("LAP $it/19") }; repeat(2) { e.onTyreAge(3) }
+        val y = e.car3(all(Wear.YELLOW)).single(); speakable(y)
+        assertEquals("Plan A. Target lap 7. We will fit the medium tyre.", y.then.single().en)
+        assertEquals(y.then.single().en, e.planReport().en)
+        e.see("LAP 4/19"); assertTrue(e.see("LAP 5/19").single().en.startsWith("We need a gap"))
+        assertTrue(e.see("LAP 6/19").single().en.startsWith("Push now")); speakable(e.car3(all(Wear.ORANGE)).single())
+        assertTrue(e.see("LAP 7/19").single().en.contains("Box, box"))
+    }
+    @Test fun undercutWhenStuckBehindSomeone() {
+        val e = RaceEngine("NOR"); (1..3).forEach { e.see("LAP $it/19") }; repeat(2) { e.onTyreAge(3) }; e.car3(all(Wear.YELLOW))
+        e.onBoard(BoardRow("NOR", 5, "POL", 0.8, false, null, null))
+        e.see("LAP 4/19"); val c = e.see("LAP 5/19").single(); assertTrue(c.en.startsWith("Plan C")); speakable(c)
+        assertTrue(e.see("LAP 6/19").single().en.startsWith("Undercut is on"))
+    }
+    @Test fun goesToTheEndWhenRaceIsShort() {
+        val e = RaceEngine("NOR"); (10..15).forEach { e.see("LAP $it/19") }; repeat(2) { e.onTyreAge(4) }
+        assertTrue(e.car3(all(Wear.YELLOW)).single().then.single().en.startsWith("Plan B. We are going to the end"))
+        assertTrue(e.car3(all(Wear.ORANGE)).single().en.contains("Bring them to the end"))
+        assertTrue(e.see("LAP 16/19").none { it.en.contains("Box") })
+    }
+    @Test fun safetyCarDecision() {
+        val a = RaceEngine("NOR"); a.see("LAP 2/19"); val stay = a.see("SAFETY CAR").single(); speakable(stay); assertTrue(stay.then.single().en.startsWith("Stay out"))
+        val b = RaceEngine("NOR"); b.see("LAP 5/19"); repeat(2) { b.onTyreAge(5) }; b.car3(all(Wear.YELLOW))
+        val box = b.see("SAFETY CAR").single(); speakable(box); assertTrue(box.then.single().en.startsWith("Cheap stop"))
+    }
+    @Test fun driverCanOrderPlans() {
+        val e = RaceEngine("NOR"); e.see("LAP 6/19"); speakable(e.planReport())
+        val said = (1..3).map { e.switchPlan().also { r -> speakable(r); speakable(e.planReport()) }.en }
+        assertEquals(listOf("Copy, switching to plan B.", "Copy, switching to plan C.", "Copy, switching to plan A."), said)
+        e.switchPlan(); e.car3(all(Wear.ORANGE)); assertTrue(e.see("LAP 7/19").none { it.en.contains("Box") })
+    }
+    @Test fun drivingOrdersAreSpeakable() {
+        for (f in listOf(0.5, 2.0, 6.0)) for (b in listOf(0.5, 2.0, 6.0)) for (t in Wear.values()) for (h in Heat.values()) {
+            val e = RaceEngine("NOR"); e.see("LAP 8/19"); repeat(9) { e.onCar(all(t)); e.onHeat(h) }
+            e.onBoard(BoardRow("NOR", 5, "POL", f, false, null, null, "PIA", b)); speakable(e.smallTalk()!!)
+        }
+    }
 }

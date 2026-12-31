@@ -397,3 +397,32 @@
 7179409	10671	9.7
 7190080	10410	9.8
 7200490	15164	9.9
+7215654	25653	Plan A. We stop when the tyres are ready.
+7241307	18398	Plan A. Target lap
+7259705	23682	Plan B. We go long on this set.
+7283387	28454	Plan B. We are going to the end on these tyres.
+7311841	47264	Plan C. We go for the undercut. Push now, box next lap.
+7359105	30075	Undercut is on. Box, box. Box this lap.
+7389180	19641	Copy, switching to plan A.
+7408821	20677	Copy, switching to plan B.
+7429498	20126	Copy, switching to plan C.
+7449624	29108	Stay out, stay out. We are not stopping.
+7478732	32483	Cheap stop under the safety car. Box, box.
+7511215	14248	We will fit the soft tyre.
+7525463	16181	We will fit the medium tyre.
+7541644	14874	We will fit the hard tyre.
+7556518	35760	New tyres, new plan. Push for two laps, then settle in.
+7592278	25256	Attack mode. Use the battery on the straights.
+7617534	24737	Bring the pace down a little. Save the tyres.
+7642271	22203	Drop back a second and cool the tyres.
+7664474	28564	Push now, push now. Every tenth counts.
+7693038	25132	We need a gap. Give me two quick laps.
+7718170	34639	Final stint. No more stops, bring it to the flag.
+7752809	40753	Five laps left. Full push, give me everything you have.
+7793562	25375	Let the race come to you. Be patient.
+7818937	30108	Track position is key. Do not take risks.
+7849045	31715	You have clean air. Settle into your rhythm.
+7880760	20130	The plan is working. Stick to it.
+7900890	12019	No more stops needed.
+7912909	37422	We are defending now. Keep the battery for the corner exits.
+7950331	26867	Safety car, safety car. Slow down.

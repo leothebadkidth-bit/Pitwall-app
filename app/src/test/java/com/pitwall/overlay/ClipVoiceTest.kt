@@ -26,7 +26,7 @@ class ClipVoiceTest {
         for (f in listOf("RaceEngine.kt", "OverlayService.kt", "MainActivity.kt")) {
             Regex("\"[^\"\\n]*[฀-๿][^\"\\n]*\",\\s*\"([A-Z][^\"\\n]*)\"").findAll(src.resolve(f).readText()).forEach { m ->
                 var t = m.groupValues[1]
-                if (t.contains("mark minute")) return@forEach
+                if (t.contains("mark minute") || t.contains("t.en")) return@forEach
                 t = t.replace("\${name.second}", "front left").replace("\$upEn", " We made up 4 places today.").replace("\$en", "left side").replace("\${sec(c)}", "0.7")
                 fill.forEach { (k, x) -> t = t.replace(Regex("\\$" + k + "\\b"), "$x") }
                 count++

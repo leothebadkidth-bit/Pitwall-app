@@ -63,7 +63,7 @@ class OverlayService : Service() {
         director.talk = prefs.talk
         buildHud()
         radioBox = RadioBox(this, wm, prefs.team, prefs.driver, prefs.color)
-        ask = AskButton(this, wm, prefs) { answer() }
+        ask = AskButton(this, wm, prefs, { answer() }, { say(engine.planReport()) })
         ask.setShown(prefs.askButton)
         voice = EngineerVoice(this, prefs) {
             if (prefs.thai && !it.thai) Toast.makeText(this, "เครื่องนี้ไม่มีเสียงไทย จะใช้เสียงอังกฤษแทน", Toast.LENGTH_LONG).show()
@@ -309,7 +309,7 @@ class OverlayService : Service() {
         val wing = if (c?.brokenL == true || c?.brokenR == true) "⚠️ปีกหน้า | " else ""
         mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | $tyres"
         mainTxt.setTextColor(if (bad) Color.RED else if (mid) Color.YELLOW else Color.WHITE)
-        subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}$wing${gap}${when (e.heat) { Heat.COLD -> "🔵"; Heat.GOOD -> "🟢"; Heat.WARM -> "🟡"; Heat.HOT -> "🔴"; null -> "" }}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
+        subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}${e.plan?.let { p -> "แผน $p${e.targetLap?.let { "→$it" } ?: ""} | " } ?: ""}$wing${gap}${when (e.heat) { Heat.COLD -> "🔵"; Heat.GOOD -> "🟢"; Heat.WARM -> "🟡"; Heat.HOT -> "🔴"; null -> "" }}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
     }
 
     private fun buildHud() {
@@ -358,6 +358,7 @@ class OverlayService : Service() {
         row.addView(btn("RST") { engine.reset() })
         row.addView(btn("BAL") { engine.cycleMode(); it.text = engine.mode })
         row.addView(btn("ยาง") { engine.cycleTire() })
+        row.addView(btn("แผน") { say(engine.switchPlan()) })
         row.addView(btn("BOX") { engine.toggleBox()?.let { r -> say(r) } })
 
         panel.addView(top); panel.addView(mainTxt); panel.addView(subTxt); panel.addView(radioTxt); panel.addView(row)

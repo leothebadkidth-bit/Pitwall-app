@@ -8,8 +8,8 @@ import android.view.*
 import android.widget.TextView
 import kotlin.math.abs
 
-/** ปุ่มกลมเล็กลอยบนเกม แตะเพื่อถามวิศวกร ลากเพื่อย้าย จำตำแหน่งไว้ให้ */
-class AskButton(private val ctx: Context, private val wm: WindowManager, private val prefs: Prefs, onAsk: () -> Unit) {
+/** ปุ่มกลมเล็กลอยบนเกม แตะเพื่อถามวิศวกร กดค้างเพื่อถามแผน ลากเพื่อย้าย จำตำแหน่งไว้ให้ */
+class AskButton(private val ctx: Context, private val wm: WindowManager, private val prefs: Prefs, onAsk: () -> Unit, onHold: () -> Unit) {
     private val d = ctx.resources.displayMetrics.density
     private val size = (46 * d).toInt()
     private val params = WindowManager.LayoutParams(
@@ -30,20 +30,21 @@ class AskButton(private val ctx: Context, private val wm: WindowManager, private
 
     init {
         val slop = ViewConfiguration.get(ctx).scaledTouchSlop
-        var x0 = 0; var y0 = 0; var tx = 0f; var ty = 0f; var dragging = false
+        var x0 = 0; var y0 = 0; var tx = 0f; var ty = 0f; var dragging = false; var held = false
+        val hold = Runnable { held = true; view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); onHold() }
         view.setOnTouchListener { v, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { x0 = params.x; y0 = params.y; tx = e.rawX; ty = e.rawY; dragging = false; v.alpha = 1f }
+                MotionEvent.ACTION_DOWN -> { x0 = params.x; y0 = params.y; tx = e.rawX; ty = e.rawY; dragging = false; held = false; v.alpha = 1f; v.postDelayed(hold, 550) }
                 MotionEvent.ACTION_MOVE -> {
                     val mx = e.rawX - tx; val my = e.rawY - ty
-                    if (!dragging && (abs(mx) > slop || abs(my) > slop)) dragging = true
+                    if (!dragging && (abs(mx) > slop || abs(my) > slop)) { dragging = true; v.removeCallbacks(hold) }
                     if (dragging) { moveTo(x0 + mx.toInt(), y0 + my.toInt()); wm.updateViewLayout(v, params) }
                 }
                 MotionEvent.ACTION_UP -> {
-                    v.alpha = IDLE
-                    if (dragging) save() else { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onAsk() }
+                    v.alpha = IDLE; v.removeCallbacks(hold)
+                    if (dragging) save() else if (!held) { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); onAsk() }
                 }
-                MotionEvent.ACTION_CANCEL -> { v.alpha = IDLE; if (dragging) save() }
+                MotionEvent.ACTION_CANCEL -> { v.alpha = IDLE; v.removeCallbacks(hold); if (dragging) save() }
             }
             true
         }
