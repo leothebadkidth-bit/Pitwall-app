@@ -1,41 +1,41 @@
-0	10867	Copy, copy.
-10867	24819	Understood. Box, box, I'm coming in.
-35686	32769	Copy. Stay with me on this one.
-68455	25245	Yeah, I hear you. Give me the gap.
-93700	29559	Okay, I'll push. Don't shout at me.
-123259	35539	The front is pushing so much, I cannot turn in.
-158798	34095	The rear is loose, I'm sliding everywhere.
-192893	40604	I have no grip at all. Are these tyres even new?
-233497	34500	Brakes feel soft. Something is wrong with the pedal.
-267997	38379	The engine is down on power, I'm losing it on the straight.
-306376	32549	Damn it, why did they let him past like that?
-338925	39454	What the hell was that move? He nearly had me!
-378379	30152	Okay, okay, I'm not an idiot. I can see him.
-408531	36845	Boss, you don't have to tell me. I know what's at stake.
-445376	30503	Tell him to stop shouting, I'm doing my best!
-475879	37227	Boss, just give me a car that doesn't wobble, please.
-513106	38003	Are you actually watching the race, or on the phone again?
-551109	52007	Fine. I'll take the points. Don't expect a smile.
-603116	41702	The tyres feel tired, the grip is fading lap by lap.
-644818	35190	The car feels good now, I can attack in the corners.
-680008	32472	The wind is pushing me sideways in the fast section.
-712480	28238	Something is vibrating in the steering wheel.
-740718	35345	Brake temps are high, so I'm lifting early into the corner.
-776063	31635	DRS is working, I can feel the speed.
-807698	42922	Safety car? Why now? I was just catching him!
-850620	40659	Okay, I'm slowing down. Dammit, I was flying.
-891279	25742	Pit stop done. Let's go, let's go!
-917021	30897	I'm out of the box. Get out of my way!
-947918	25383	Yes! I got past him, look at that!
-973301	39668	Blue flags? I'm not moving over for anybody.
-1012969	25069	Tell me the gap to the car behind again, please.
-1038038	42916	Right, I'm pushing now. Let's see what this car has got.
-1080954	38816	Okay, I'm backing off. Save the tyres, I get it.
-1119770	38717	Chequered flag! Yes, finally, I'm done!
-1158487	40592	I'm happy with that one. Get the champagne ready!
-1199079	48983	Not our day. Sorry, I know I should have done better.
-1248062	41721	That was hard. My arms are burning out there.
-1289783	39440	Boss, I want the car fixed before the next one, okay?
-1329223	26647	Copy, undercut on.
-1355870	22794	Negative, I'm not risking that.
-1378664	5144	Copy.
+0	9433	Copy, copy.
+9433	27581	Understood. Box, box, I'm coming in.
+37014	27079	Copy. Stay with me on this one.
+64093	19307	Yeah, I hear you. Give me the gap.
+83400	24318	Okay, I'll push. Don't shout at me.
+107718	39000	The front is pushing so much, I cannot turn in.
+146718	25370	The rear is loose, I'm sliding everywhere.
+172088	40521	I have no grip at all. Are these tyres even new?
+212609	30845	Brakes feel soft. Something is wrong with the pedal.
+243454	34588	The engine is down on power, I'm losing it on the straight.
+278042	24306	Damn it, why did they let him past like that?
+302348	29151	What the hell was that move? He nearly had me!
+331499	26573	Okay, okay, I'm not an idiot. I can see him.
+358072	31604	Boss, you don't have to tell me. I know what's at stake.
+389676	24685	Tell him to stop shouting, I'm doing my best!
+414361	32201	Boss, just give me a car that doesn't wobble, please.
+446562	35820	Are you actually watching the race, or on the phone again?
+482382	41260	Fine. I'll take the points. Don't expect a smile.
+523642	38749	The tyres feel tired, the grip is fading lap by lap.
+562391	31515	The car feels good now, I can attack in the corners.
+593906	29537	The wind is pushing me sideways in the fast section.
+623443	29343	Something is vibrating in the steering wheel.
+652786	35776	Brake temps are high, so I'm lifting early into the corner.
+688562	23471	DRS is working, I can feel the speed.
+712033	35190	Safety car? Why now? I was just catching him!
+747223	48440	Okay, I'm slowing down. Dammit, I was flying.
+795663	19783	Pit stop done. Let's go, let's go!
+815446	23409	I'm out of the box. Get out of my way!
+838855	27474	Yes! I got past him, look at that!
+866329	35398	Blue flags? I'm not moving over for anybody.
+901727	24077	Tell me the gap to the car behind again, please.
+925804	29684	Right, I'm pushing now. Let's see what this car has got.
+955488	32967	Okay, I'm backing off. Save the tyres, I get it.
+988455	40365	Chequered flag! Yes, finally, I'm done!
+1028820	29684	I'm happy with that one. Get the champagne ready!
+1058504	34255	Not our day. Sorry, I know I should have done better.
+1092759	62816	That was hard. My arms are burning out there.
+1155575	31618	Boss, I want the car fixed before the next one, okay?
+1187193	12000	Copy, undercut on.
+1199193	18063	Negative, I'm not risking that.
+1217256	5230	Copy.
