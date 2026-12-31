@@ -14,6 +14,8 @@ class RadioBox(private val ctx: Context, private val wm: WindowManager, team: St
     private fun dp(v: Int) = (v * d).toInt()
 
     private val wave = WaveView(ctx, color)
+    private val driverName = driver
+    private val who = TextView(ctx)
     private val msg = TextView(ctx).apply { textSize = 14f; setTextColor(Color.WHITE); setPadding(0, dp(6), 0, 0) }
     val view = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
@@ -25,7 +27,7 @@ class RadioBox(private val ctx: Context, private val wm: WindowManager, team: St
             text = team; textSize = 11f; setTextColor(color); setTypeface(null, Typeface.BOLD)
         })
         val row = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(TextView(ctx).apply {
+        row.addView(who.apply {
             text = driver; textSize = 20f; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD)
         })
         row.addView(wave, LinearLayout.LayoutParams(0, dp(28), 1f).apply { leftMargin = dp(12) })
@@ -49,7 +51,7 @@ class RadioBox(private val ctx: Context, private val wm: WindowManager, team: St
         wm.addView(view, params)
     }
 
-    fun show(text: String) { msg.text = text; view.visibility = View.VISIBLE; wave.start() }
+    fun show(text: String, speaker: String? = null) { who.text = speaker ?: driverName; who.textSize = if (speaker == null) 20f else 14f; msg.text = text; view.visibility = View.VISIBLE; wave.start() }
     fun hide() { view.visibility = View.GONE; wave.stop() }
     fun remove() { wave.stop(); wm.removeView(view) }
 

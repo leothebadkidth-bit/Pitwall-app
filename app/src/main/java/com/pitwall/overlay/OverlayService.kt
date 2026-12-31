@@ -9,8 +9,6 @@ import android.hardware.display.*
 import android.media.*
 import android.media.projection.*
 import android.os.*
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.DisplayMetrics
 import android.view.*
 import android.widget.*
@@ -20,7 +18,7 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.Locale
 
-class OverlayService : Service(), TextToSpeech.OnInitListener {
+class OverlayService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var rootView: LinearLayout
@@ -31,7 +29,7 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
     private lateinit var radioTxt: TextView
     private lateinit var statusTxt: TextView
 
-    private var tts: TextToSpeech? = null
+    private lateinit var voice: EngineerVoice
     private var projection: MediaProjection? = null
     private var vDisplay: VirtualDisplay? = null
     private var reader: ImageReader? = null
@@ -40,10 +38,15 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
 
     private lateinit var prefs: Prefs
     private lateinit var engine: RaceEngine
+    private val carIcon = CarIcon()
+    private var readingAge = false
     private lateinit var radioBox: RadioBox
-    private var ttsReady = false
-    private var useThai = true
-    private val queue = ArrayDeque<Radio>()
+    private lateinit var ask: AskButton
+    private lateinit var talk: AskButton
+    private var decisionView: LinearLayout? = null
+    private var decisionShown = false
+    private var decisionAfter = false
+    private val director = Director()
     private var talking = false
     private val hideBox = Runnable { radioBox.hide() }
     private val audio by lazy { getSystemService(AudioManager::class.java) }
@@ -60,11 +63,18 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        useThai = prefs.thai
         engine = RaceEngine(prefs.driver)
+        director.talk = prefs.talk
         buildHud()
         radioBox = RadioBox(this, wm, prefs.team, prefs.driver, prefs.color)
-        tts = TextToSpeech(this, this)
+        ask = AskButton(this, wm, prefs, onAsk = { answer() }, onHold = { say(engine.planReport()) })
+        ask.setShown(prefs.askButton)
+        talk = AskButton(this, wm, prefs, slot = 1, label = "คุย", onAsk = { say(engine.talk()) }, onHold = {})
+        talk.setShown(prefs.askButton)
+        voice = EngineerVoice(this, prefs) {
+            if (prefs.thai && !it.thai) Toast.makeText(this, "เครื่องนี้ไม่มีเสียงไทย จะใช้เสียงอังกฤษแทน", Toast.LENGTH_LONG).show()
+            say(Radio("เช็กวิทยุ วิศวกรพร้อมแล้ว", "Radio check. Your engineer is ready."))
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -125,60 +135,101 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         return START_NOT_STICKY
     }
 
-    override fun onInit(status: Int) {
-        val t = tts
-        if (status == TextToSpeech.SUCCESS && t != null) {
-            if (useThai && t.setLanguage(Locale("th", "TH")) < TextToSpeech.LANG_AVAILABLE) {
-                useThai = false
-                Toast.makeText(this, "เครื่องนี้ไม่มีเสียงไทย จะใช้เสียงอังกฤษแทน", Toast.LENGTH_LONG).show()
-            }
-            if (!useThai) t.setLanguage(Locale.UK)
-            t.setAudioAttributes(voiceAttrs)
-            t.setSpeechRate(1.1f)
-            t.setPitch(0.9f)
-            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(id: String?) {}
-                override fun onDone(id: String?) { handler.post { finishTalking() } }
-                @Deprecated("Deprecated in Java")
-                override fun onError(id: String?) { handler.post { finishTalking() } }
-            })
-            ttsReady = true
-        }
-        say(Radio("เช็กวิทยุ วิศวกรพร้อมแล้ว", "Radio check. Your engineer is ready."))
+    private var lastAsk = 0L
+    /** บทต่อเนื่อง เช่น ช่วงจบการแข่ง พูดต่อกันโดยเว้นจังหวะให้คนขับหายใจ */
+    private val followUps = ArrayDeque<Radio>()
+
+    /** แตะครั้งแรกตอบสถานการณ์แข่ง แตะซ้ำภายใน 20 วินาทีตอบสภาพยางและรถ */
+    private fun answer() {
+        val now = SystemClock.elapsedRealtime()
+        val again = now - lastAsk < 20_000
+        lastAsk = if (again) 0 else now
+        say(if (again) engine.carReport() else engine.report())
     }
 
     private fun say(r: Radio) {
-        // เรื่องด่วนแทรกหน้าคิวและทิ้งเรื่องทั่วไปที่ค้างอยู่
-        if (r.urgent) queue.removeAll { !it.urgent }
-        if (queue.size < 3) queue.addLast(r)
+        director.offer(r, SystemClock.elapsedRealtime())
         nextRadio()
     }
 
     private fun nextRadio() {
         if (talking) return
-        val r = queue.removeFirstOrNull() ?: return
+        val r = director.next(SystemClock.elapsedRealtime()) ?: return
+        followUps.clear(); followUps.addAll(r.then)
+        speakNow(r)
+    }
+
+    private fun speakNow(r: Radio) {
         talking = true
-        val text = if (useThai) r.th else r.en
+        // คำขึ้นต้นแบบคนพูดจริง ใช้กับเรื่องไม่ด่วนเท่านั้น
+        val o = if (r.urgent || r.topic != "info" || r.speaker == DRIVER) 0 else kotlin.random.Random.nextInt(3)
+        val line = Radio(listOf("", "โอเค ", "เอาล่ะ ")[o] + r.th, listOf("", "Okay. ", "Right. ")[o] + r.en, r.urgent, speaker = r.speaker)
+        val text = if (voice.thai) line.th else "${line.en}\n${r.th}"
         handler.removeCallbacks(hideBox)
-        radioBox.show(text)
-        radioTxt.text = "📻 $text"
+        radioBox.show(text, if (r.speaker == DRIVER) prefs.driver else r.speaker)
+        if (r.decision) decisionAfter = true
+        radioTxt.text = "📻 ${r.th}"
         audio.requestAudioFocus(focus)
-        val ok = ttsReady && tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "radio") == TextToSpeech.SUCCESS
-        if (!ok) handler.postDelayed({ finishTalking() }, 4000)
+        voice.speak(line) { finishTalking() }
     }
 
     private fun finishTalking() {
         if (!talking) return
+        val more = followUps.removeFirstOrNull()
+        if (more != null && scanning) {
+            handler.postDelayed(hideBox, 900)
+            handler.postDelayed({ if (scanning) speakNow(more) else { talking = false; followUps.clear() } }, 2200)
+            return
+        }
         talking = false
+        if (decisionAfter) { decisionAfter = false; showDecision() }
+        director.ended(SystemClock.elapsedRealtime())
         audio.abandonAudioFocusRequest(focus)
         handler.postDelayed(hideBox, 1200)
         nextRadio()
+    }
+
+    /** ทีมขอให้ตัดสินใจ: ปุ่มตกลงกับปฏิเสธ ซ่อนเองหลัง 12 วินาที */
+    private fun showDecision() {
+        if (decisionShown) return
+        val d = resources.displayMetrics.density
+        fun button(text: String, color: Int, accept: Boolean) = TextView(this).apply {
+            this.text = text; setTextColor(Color.WHITE); setTypeface(null, Typeface.BOLD); textSize = 15f
+            gravity = Gravity.CENTER; setPadding((22 * d).toInt(), (12 * d).toInt(), (22 * d).toInt(), (12 * d).toInt())
+            background = GradientDrawable().apply { cornerRadius = 14 * d; setColor(color) }
+            setOnClickListener { hideDecision(); say(engine.decide(accept)) }
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding((10 * d).toInt(), (8 * d).toInt(), (10 * d).toInt(), (8 * d).toInt())
+            background = GradientDrawable().apply { cornerRadius = 20 * d; setColor(Color.parseColor("#E60D0E12")) }
+            addView(button("ตกลง", Color.parseColor("#229971"), true))
+            addView(button("ปฏิเสธ", Color.parseColor("#E10600"), false).apply {
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { leftMargin = (12 * d).toInt() }
+            })
+        }
+        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = (90 * d).toInt() }
+        decisionView = row
+        wm.addView(row, lp)
+        decisionShown = true
+        handler.postDelayed({ hideDecision() }, 12_000)
+    }
+
+    private fun hideDecision() {
+        val v = decisionView ?: return
+        if (decisionShown) runCatching { wm.removeView(v) }
+        decisionShown = false
+        decisionView = null
     }
 
     private fun loopScan() {
         if (!scanning) return
         handler.postDelayed({
             scanFrame()
+            nextRadio()
             loopScan()
         }, 1200)
     }
@@ -198,11 +249,7 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
             // สแกนทั้งภาพแบบย่อส่วนที่อ่านชัด ปลอดภัยไม่ติดขอบจอเมื่อหมุนเครื่อง
             val input = InputImage.fromBitmap(full, 0)
             ocr.process(input)
-                .addOnSuccessListener { res ->
-                    readScreen(res, full.width, full.height)
-                    full.recycle()
-                    busy = false
-                }
+                .addOnSuccessListener { res -> readBoard(res, full) }
                 .addOnFailureListener {
                     full.recycle()
                     busy = false
@@ -214,42 +261,99 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    /** ตัดข้อความจากหน้าต่างของเราเองออกก่อน ไม่งั้นแอปจะอ่านตัวเลขของตัวเอง */
-    private fun readScreen(res: Text, w: Int, h: Int) {
-        if (!scanning) return
+    /** อ่าน leaderboard ซ้ำจากภาพขยาย 2 เท่า เพราะเวลาตัวเล็กบนพื้นเขียวอ่านพลาดง่าย */
+    private fun readBoard(res: Text, frame: Bitmap) {
         val m = DisplayMetrics()
         @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
-        val dx = (w - m.widthPixels) / 2
-        val dy = (h - m.heightPixels) / 2
-        val own = listOf(rootView, radioBox.view).filter { it.visibility == View.VISIBLE && it.width > 0 }.map {
+        val dx = (frame.width - m.widthPixels) / 2; val dy = (frame.height - m.heightPixels) / 2
+        fun done(board: Text?) {
+            try { readScreen(res, board, frame, m, dx, dy) } finally { frame.recycle(); busy = false }
+        }
+        if (m.widthPixels <= m.heightPixels || dx < 0 || dy < 0) return done(null)
+        val w = (m.heightPixels * 0.62).toInt().coerceAtMost(m.widthPixels); val h = (m.heightPixels * 0.95).toInt()
+        val cut = Bitmap.createBitmap(frame, dx, dy, w, h)
+        val big = Bitmap.createScaledBitmap(cut, w * 2, h * 2, true)
+        ocr.process(InputImage.fromBitmap(big, 0))
+            .addOnSuccessListener { done(it) }
+            .addOnFailureListener { done(null) }
+            .addOnCompleteListener { big.recycle(); if (cut !== frame) cut.recycle() }
+    }
+
+    private fun readScreen(res: Text, board: Text?, frame: Bitmap, m: DisplayMetrics, dx: Int, dy: Int) {
+        if (!scanning) return
+        // ตัดข้อความจากหน้าต่างของเราเองออกก่อน ไม่งั้นแอปจะอ่านตัวเลขของตัวเอง
+        val own = listOf(rootView, radioBox.view, ask.view, talk.view).filter { it.isAttachedToWindow && it.visibility == View.VISIBLE && it.width > 0 }.map {
             val p = IntArray(2); it.getLocationOnScreen(p)
             Rect(p[0] + dx, p[1] + dy, p[0] + dx + it.width, p[1] + dy + it.height)
         }
-        val lines = res.textBlocks.flatMap { it.lines }.filter { l ->
-            val b = l.boundingBox
-            b == null || own.none { it.contains(b.centerX(), b.centerY()) }
+        fun words(t: Text?, zoom: Int, ox: Int, oy: Int, byLine: Boolean): List<Word> = (t?.textBlocks ?: emptyList()).flatMap { it.lines }.flatMap { l ->
+            if (byLine) listOf(l.text to l.boundingBox) else l.elements.map { it.text to it.boundingBox }
+        }.mapNotNull { (s, b) ->
+            b?.let { Word(s.uppercase(Locale.US), it.left / zoom + ox, it.top / zoom + oy, it.right / zoom + ox, it.bottom / zoom + oy) }
+        }.filter { w -> own.none { it.contains((w.left + w.right) / 2, w.cy) } }
+
+        val px = IntArray(frame.width * frame.height)
+        frame.getPixels(px, 0, frame.width, 0, 0, frame.width, frame.height)
+        val pixel = { x: Int, y: Int -> if (x in 0 until frame.width && y in 0 until frame.height) px[y * frame.width + x] else 0 }
+        val row = listOf(words(board, 2, dx, dy, false), words(res, 1, 0, 0, false)).firstNotNullOfOrNull { ws ->
+            Board.read(ws, m.heightPixels, engine.driver, pixel) ?: Board.read(ws, m.heightPixels, prefs.driver, pixel)
         }
-        engine.onScreen(lines.joinToString("\n") { it.text.uppercase(Locale.US) }, rowPosition(lines)).forEach { say(it) }
+        val text = rows(words(board, 2, dx, dy, true)) + "\n" + rows(words(res, 1, 0, 0, true))
+        engine.onScreen(text, row?.pos).forEach { say(it) }
+        engine.onBoard(row).forEach { say(it) }
+        row?.ring?.let { readTyreAge(frame, it) }
+        if (m.widthPixels > m.heightPixels) {
+            val at = { x: Int, y: Int -> pixel(x + dx, y + dy) }
+            engine.onCar(carIcon.read(m.widthPixels, m.heightPixels, at)).forEach { say(it) }
+            engine.onHeat(carIcon.heat(m.widthPixels, m.heightPixels, at))?.let { say(it) }
+        }
+        if (director.wantsInfo(SystemClock.elapsedRealtime())) engine.smallTalk()?.let { say(it) }
         refreshUI()
     }
 
-    /** หาอันดับจากตัวเลขที่ใกล้ที่สุดทางซ้ายของชื่อย่อ ในแถวเดียวกัน */
-    private fun rowPosition(lines: List<Text.Line>): Int? {
-        val els = lines.flatMap { it.elements }.filter { it.boundingBox != null }
-        val tag = els.firstOrNull { it.text.uppercase(Locale.US) == prefs.driver }?.boundingBox ?: return null
-        return els.filter {
-            val b = it.boundingBox!!
-            it.text.toIntOrNull() in 1..22 && b.right <= tag.left + tag.height() / 2 &&
-                tag.left - b.right < tag.width() * 2 && kotlin.math.abs(b.centerY() - tag.centerY()) < tag.height() / 2
-        }.maxByOrNull { it.boundingBox!!.right }?.text?.toIntOrNull()
+    /** ตัดเลขในวงกลมมาขยายแล้วอ่านแยก เพราะตัวเล็กเกินกว่าจะอ่านจากภาพเต็ม */
+    private fun readTyreAge(frame: Bitmap, ring: Ring) {
+        if (readingAge) return
+        val r = (ring.radius * 0.75).toInt()
+        if (r < 4 || ring.cx - r < 0 || ring.cy - r < 0 || ring.cx + r >= frame.width || ring.cy + r >= frame.height) return
+        val cut = Bitmap.createBitmap(frame, ring.cx - r, ring.cy - r, 2 * r, 2 * r)
+        val canvasBmp = Bitmap.createBitmap(320, 160, Bitmap.Config.ARGB_8888)
+        Canvas(canvasBmp).apply {
+            drawColor(Color.BLACK)
+            drawBitmap(cut, null, Rect(100, 20, 220, 140), Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        readingAge = true
+        ocr.process(InputImage.fromBitmap(canvasBmp, 0))
+            .addOnSuccessListener { t -> t.text.trim().replace("O", "0").toIntOrNull()?.let { engine.onTyreAge(it) } }
+            .addOnCompleteListener { readingAge = false }
+    }
+
+    /** เรียงข้อความที่อยู่แถวเดียวกันบนจอให้ติดกัน เช่น "24" กับ "MAI" */
+    private fun rows(lines: List<Word>): String {
+        val rows = mutableListOf<MutableList<Word>>()
+        lines.sortedBy { it.cy }.forEach { l ->
+            val row = rows.lastOrNull()?.takeIf { kotlin.math.abs(it[0].cy - l.cy) < (l.bottom - l.top) / 2 }
+            if (row != null) row.add(l) else rows.add(mutableListOf(l))
+        }
+        return rows.joinToString("\n") { r -> r.sortedBy { it.left }.joinToString(" ") { it.text } }
     }
 
     private fun refreshUI() {
         val e = engine
-        val lap = if (e.lap == 0) "รอบ --" else if (e.totalLaps > 0) "รอบ ${e.lap}/${e.totalLaps}" else "รอบ ${e.lap}"
-        mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | ยาง ≈${e.wear}% (${e.tire})"
-        mainTxt.setTextColor(if (e.wear <= 25) Color.RED else if (e.wear <= 50) Color.YELLOW else Color.WHITE)
-        subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
+        val lap = if (e.inPitLane) "ในพิท" else if (e.finished) "จบการแข่ง" else if (e.retired) "ออกจากการแข่ง" else if (e.isQuali) "ควอลิฟาย ${e.timeLeft ?: ""}" else if (e.lap == 0) "รอบ --" else if (e.totalLaps > 0) "รอบ ${e.lap}/${e.totalLaps}" else "รอบ ${e.lap}"
+        val c = e.car
+        fun dot(w: Wear?) = w?.dot ?: "❌"
+        val age = e.tyreAge?.let { " $it รอบ" } ?: ""
+        val tyres = if (c != null) "${e.tire}$age หน้า ${dot(c.fl)}${dot(c.fr)} หลัง ${dot(c.rl)}${dot(c.rr)}" else "${e.tire}$age ≈${e.wear}%"
+        val bad = c?.worstTyre?.let { it >= Wear.ORANGE } ?: (e.wear <= 25)
+        val mid = c?.worstTyre?.let { it == Wear.YELLOW } ?: (e.wear <= 50)
+        fun gapText(arrow: String, who: String?, g: Double?) = g?.let { "$arrow$who ${String.format(Locale.US, "%.1f", it)} " } ?: ""
+        val gaps = gapText("▲", e.ahead, e.gapAhead) + gapText("▼", e.behind, e.gapBehind)
+        val gap = if (gaps.isEmpty()) "" else "$gaps| "
+        val wing = if (c?.brokenL == true || c?.brokenR == true) "⚠️ปีกหน้า | " else ""
+        mainTxt.text = "${e.pos?.let { "P$it" } ?: "--"} | $lap | $tyres"
+        mainTxt.setTextColor(if (bad) Color.RED else if (mid) Color.YELLOW else Color.WHITE)
+        subTxt.text = "${if (e.isSC) "🟡 SC | " else ""}${e.plan?.let { p -> "แผน $p${e.targetLap?.let { "→$it" } ?: ""} | " } ?: ""}$wing${gap}${when (e.heat) { Heat.COLD -> "🔵"; Heat.GOOD -> "🟢"; Heat.WARM -> "🟡"; Heat.HOT -> "🔴"; null -> "" }}TEMP: ${e.temp?.let { "$it°C" } ?: "--"} | BEST: ${e.bestTime ?: "--"}"
     }
 
     private fun buildHud() {
@@ -292,10 +396,13 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
             text = label; textSize = 10f; minWidth = 0; minimumWidth = 0
             setOnClickListener { onTap(this); refreshUI() }
         }
+        fun askLabel() = if (prefs.askButton) "ปุ่มถาม✅" else "ปุ่มถาม"
+        row.addView(btn(askLabel()) { prefs.askButton = !prefs.askButton; ask.setShown(prefs.askButton); talk.setShown(prefs.askButton); it.text = askLabel() })
         row.addView(btn("+1") { engine.nextLapManual().forEach { r -> say(r) } })
         row.addView(btn("RST") { engine.reset() })
         row.addView(btn("BAL") { engine.cycleMode(); it.text = engine.mode })
         row.addView(btn("ยาง") { engine.cycleTire() })
+        row.addView(btn("แผน") { say(engine.switchPlan()) })
         row.addView(btn("BOX") { engine.toggleBox()?.let { r -> say(r) } })
 
         panel.addView(top); panel.addView(mainTxt); panel.addView(subTxt); panel.addView(radioTxt); panel.addView(row)
@@ -312,6 +419,11 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         wm.addView(rootView, params)
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::ask.isInitialized) handler.post { ask.place(); talk.place() }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         scanning = false
@@ -319,9 +431,12 @@ class OverlayService : Service(), TextToSpeech.OnInitListener {
         vDisplay?.release()
         projection?.stop()
         reader?.close()
-        tts?.shutdown()
+        if (::voice.isInitialized) voice.close()
         audio.abandonAudioFocusRequest(focus)
         if (::radioBox.isInitialized) radioBox.remove()
+        if (::ask.isInitialized) ask.setShown(false)
+        if (::talk.isInitialized) talk.setShown(false)
+        hideDecision()
         if (::rootView.isInitialized) wm.removeView(rootView)
     }
 }
