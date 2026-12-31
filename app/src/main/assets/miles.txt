@@ -427,3 +427,7 @@
 7912909	37422	We are defending now. Keep the battery for the corner exits.
 7950331	26867	Safety car, safety car. Slow down.
 7977198	42480	Team orders plan C, the undercut. Accept?
+8019678	23519	Brilliant move, that's a clean pass.
+8043197	21843	Beautiful move, you're ahead now.
+8065040	23392	What a pass! Great racing.
+8088432	25094	Super overtake, keep the pressure on.

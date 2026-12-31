@@ -647,6 +647,9 @@ class RaceEngine(private val driverTag: String) {
         }
     }
 
+    /** คำชมตอนแซงสำเร็จ แล้วคนขับตอบกลับทันที */
+    private fun praise(th: String, en: String) = Radio(th, en, then = listOf(drv("ใช่เลย แซงได้แล้ว ดูสิ!", "Yes! I got past him, look at that!")))
+
     private fun seePos(p: Int): Radio? {
         if (p == posSeen) posSeenCount++ else { posSeen = p; posSeenCount = 1 }
         if (posSeenCount >= 2) pos = p
@@ -659,7 +662,12 @@ class RaceEngine(private val driverTag: String) {
         return when {
             old == null -> null
             p == 1 -> Radio("ขึ้นนำแล้ว เราเป็นผู้นำ คุมจังหวะไว้", "You are P1. We lead the race. Manage the pace.")
-            p < old -> pick(Radio("แซงสวยมาก ตอนนี้อันดับ $p", "Good move. That is P$p."), Radio("เยี่ยม ทำได้ดีมาก ตอนนี้อันดับ $p", "Nice move. Well done. P$p."))
+            p < old -> pick(
+                praise("ทำได้ดีมาก แซงสะอาดมาก", "Brilliant move, that's a clean pass."),
+                praise("สวยมาก ตอนนี้นายขึ้นมาแล้ว", "Beautiful move, you're ahead now."),
+                praise("แซงสุดยอด การแข่งสวยมาก", "What a pass! Great racing."),
+                praise("แซงเยี่ยมมาก รักษาแรงกดดันไว้", "Super overtake, keep the pressure on."),
+                Radio("แซงสวยมาก ตอนนี้อันดับ $p", "Good move. That is P$p."), Radio("เยี่ยม ทำได้ดีมาก ตอนนี้อันดับ $p", "Nice move. Well done. P$p."))
             isQuali -> null
             else -> Radio("เสียอันดับไป ตอนนี้อันดับ $p ใจเย็น ยังมีเวลา", "Position lost. We are P$p. Head down, still time.")
         }
